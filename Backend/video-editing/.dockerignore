@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+.env
+.env.*
+.cache
+storage
+tools
+models
+tests
+docs
+*.log
+.remotion
+**/__pycache__

@@ -1,0 +1,26 @@
+{
+  "name": "ai-seo-manager",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "backend"
+  ],
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm run dev -w backend\" \"npm --prefix ../.. run dev -w seo-manager-screens\"",
+    "build": "npm --prefix ../.. run build -w seo-manager-screens",
+    "start": "npm run build && npm run start -w backend",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"tests/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/cookie-parser": "^1.4.10",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/pdfkit": "^0.17.7",
+    "concurrently": "^10.1.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

@@ -1,0 +1,23 @@
+# The one server for all three agents. In Render choose New, then Blueprint, and pick this repository.
+# Values marked "sync: false" are asked for once in Render and are never stored here.
+# Render charges for this plan and for the disk. Change the plan here before creating the Blueprint.
+services:
+  - type: web
+    name: tesco-digitals-server
+    runtime: docker
+    region: singapore
+    plan: 1c-2g # The smallest that fits video exports. Use 2c-4g if exports are slow or the service restarts during one.
+    healthCheckPath: /api/health
+    disk: { name: tesco-files, mountPath: /data, sizeGB: 20 }
+    envVars:
+      - { key: SITE_URL, sync: false } # https://YOUR-SITE.vercel.app
+      - { key: MONGODB_URI, sync: false } # as Atlas shows it. The three databases are chosen by the server.
+      - { key: ANTHROPIC_API_KEY, sync: false }
+      - { key: META_APP_ID, sync: false }
+      - { key: META_APP_SECRET, sync: false }
+      - { key: GOOGLE_CLIENT_ID, sync: false }
+      - { key: GOOGLE_CLIENT_SECRET, sync: false }
+      - { key: GOOGLE_API_KEY, sync: false }
+      - { key: APP_SECRET, generateValue: true }
+      - { key: MAX_UPLOAD_GB, value: 5 }
+      - { key: PORT, value: 10000 }

@@ -1,0 +1,10 @@
+node_modules/
+.cache/
+.env
+storage/
+tools/
+models/
+dist/
+*.log
+.remotion/
+tests/output/

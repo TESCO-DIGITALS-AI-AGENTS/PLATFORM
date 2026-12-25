@@ -1,0 +1,15 @@
+import { AlertTriangle, Gauge, RefreshCw, TrendingUp, Zap } from 'lucide-react';
+import { useState } from 'react';
+import type { AnalysisResult, Finding } from '../../../../Backend/meta-ads-manager/backend/src/services/optimizer';
+import { Badge, Button, Card, Empty, Loading, Note, Page, Problem } from '../components/ui';
+import { api, day, useApi } from '../lib/api';
+import { useApp } from '../lib/app';
+const KIND: Record<Finding['kind'], [string, typeof Zap]> = { waste: ['Wasted spend', AlertTriangle], high_cost: ['High cost', AlertTriangle], winner: ['Performing well', TrendingUp], creative: ['Creative', Zap], unusual_spend: ['Unusual spending', AlertTriangle] };
+export default function Optimizer() {
+  const r = useApi<(AnalysisResult & { made?: number }) | null>('/analysis'), [busy, setBusy] = useState(false), { propose, status, fail } = useApp(), d = r.data;
+  const run = async () => { setBusy(true); try { r.setData(await api('/analysis', { body: {} })); } catch (e) { fail(e); } finally { setBusy(false); } };
+  const card = (f: Finding) => { const [t, I] = KIND[f.kind], tone = f.severity === 'high' ? 'bad' : f.severity === 'medium' ? 'warn' : 'good'; return <li key={f.key} className="bg-card border border-line rounded-xl p-4 sm:p-5 space-y-3"><div className="flex flex-wrap items-center gap-2"><Badge tone={tone}><I size={13} />{t}</Badge><span className="text-soft text-[13px] capitalize">{f.level}</span></div><h2 className="text-base">{f.title}</h2><p>{f.why}</p><dl className="flex flex-wrap gap-x-8 gap-y-2">{f.evidence.map((e) => <div key={e.label}><dt className="text-soft text-[13px]">{e.label}</dt><dd className="font-semibold">{e.value}</dd></div>)}</dl><p><b className="font-semibold">Advice:</b> {f.advice}</p>{f.estimate && <p className="text-soft"><b className="font-semibold">Estimate:</b> {f.estimate}</p>}{f.proposal && <Button onClick={() => propose(f.proposal!.op, f.proposal!.params, r.reload)}>{f.proposal.label}</Button>}</li>; };
+  return <Page title="Budget Optimizer" note={d ? `Based on Meta results from ${day(d.range.since)} to ${day(d.range.until)}.` : 'Finds wasted spend, strong performers, tired ads and unusual spending.'} actions={!r.error && <Button kind="primary" busy={busy} onClick={run}><RefreshCw size={16} />Check now</Button>}>
+    {r.error ? <Problem error={r.error} retry={r.reload} /> : r.loading && !d ? <Loading /> : !d ? <Card><Empty icon={<Gauge size={28} />} title="No check yet">Run a check to see where your budget works and where it does not.</Empty></Card> : <>{d.findings.length ? <ul className="space-y-4">{d.findings.map(card)}</ul> : <Card><Empty icon={<Gauge size={28} />} title="Nothing stands out">No campaign or ad with enough spend looks unusual. Ads that spent less than your minimum in Settings are not judged yet.</Empty></Card>}</>}
+    {status && !r.error && <Note>{status.settings.mode === 'automation' ? 'AI Automation mode is on. Changes inside your limits can happen by themselves. Everything else waits for you in Approvals.' : 'Nothing here changes your ads. Every suggestion opens a preview that you approve or decline.'}</Note>}</Page>;
+}

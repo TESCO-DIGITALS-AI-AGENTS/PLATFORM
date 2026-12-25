@@ -1,0 +1,36 @@
+@import 'tailwindcss';
+@import '@fontsource-variable/hanken-grotesk';
+@theme inline {
+  --font-sans: 'Hanken Grotesk Variable', 'Segoe UI', 'Nirmala UI', system-ui, sans-serif; --font-display: var(--font-sans);
+  --radius-lg: 7px; --radius-xl: 10px; --radius-2xl: 14px; --shadow-card: var(--lift);
+  --color-page: var(--page); --color-card: var(--card); --color-sunk: var(--sunk); --color-line: var(--line); --color-fg: var(--fg); --color-soft: var(--soft);
+  --color-accent: var(--accent); --color-accent-bg: var(--accent-bg); --color-on-accent: var(--on-accent);
+  --color-good: var(--good); --color-good-bg: var(--good-bg); --color-warn: var(--warn); --color-warn-bg: var(--warn-bg); --color-bad: var(--bad); --color-bad-bg: var(--bad-bg);
+}
+:root {
+  color-scheme: light; --page: #f5f6f8; --card: #ffffff; --sunk: #eff1f4; --line: #e0e4ea; --fg: #12161d; --soft: #566072; --accent: #0f766e; --accent-bg: #e3f4f1; --on-accent: #ffffff;
+  --good: #0b6b1c; --good-bg: #e3f5e6; --warn: #7a5200; --warn-bg: #fdf1d6; --bad: #b3262a; --bad-bg: #fce8e8;
+  --s1: #257de0; --s2: #f47230; --s3: #00b894; --grid: #e9ecf1; --side: #0b2b2a; --count: #12161d; --on-count: #ffffff; --lift: 0 1px 2px rgb(18 22 29 / 0.05);
+}
+:root[data-theme='dark'] {
+  color-scheme: dark; --page: #0d0f13; --card: #15181e; --sunk: #1e222a; --line: #2a2f39; --fg: #eceef2; --soft: #9ca5b4; --accent: #5fd0c0; --accent-bg: #123431; --on-accent: #06221f;
+  --good: #5fd276; --good-bg: #14301a; --warn: #f2bf4d; --warn-bg: #36290d; --bad: #ff8f8f; --bad-bg: #3d1a1b;
+  --s1: #338ced; --s2: #e76624; --s3: #00a888; --grid: #232831; --side: #0a2322; --count: #eceef2; --on-count: #12161d; --lift: none;
+}
+@layer base {
+  html, body, #root { height: 100%; }
+  body { background: var(--page); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; font-weight: 600; letter-spacing: -0.015em; }
+  button:not(:disabled), [role='button'], select, summary, label:has(input[type='checkbox'], input[type='radio']) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); width: 16px; height: 16px; flex: none; }
+  select { appearance: none; padding-right: 34px !important; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' fill='none' stroke='%23808a9b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4.5 6 8l3.5-3.5'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 12px center; }
+  .nums, table { font-variant-numeric: tabular-nums; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
+
+/* The whole menu fits the window: 250px is everything in the sidebar except its 15 rows. */
+:root { --nav-row: clamp(24px, calc((100dvh - 250px) / 15), 40px); --nav-icon: min(28px, calc(var(--nav-row) - 2px)); }
+/* A very short or zoomed window can still be scrolled, without a visible bar. */
+.no-bar { scrollbar-width: none; }
+.no-bar::-webkit-scrollbar { display: none; }

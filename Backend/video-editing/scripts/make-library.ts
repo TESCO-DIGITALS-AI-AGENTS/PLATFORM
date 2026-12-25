@@ -1,0 +1,10 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PYTHON, ROOT, ffmpeg, pyScript } from '@ave/video-engine';
+const tmp = path.join(ROOT, '.cache/library'), out = path.join(ROOT, 'library');
+execFileSync(PYTHON, [pyScript('make_library.py'), tmp], { stdio: 'inherit' });
+fs.mkdirSync(out, { recursive: true });
+for (const f of fs.readdirSync(tmp).filter((x) => x.endsWith('.wav'))) await ffmpeg(['-i', path.join(tmp, f), '-c:a', 'aac', '-b:a', '224k', '-movflags', '+faststart', path.join(out, f.replace('.wav', '.m4a'))]);
+fs.copyFileSync(path.join(tmp, 'library.json'), path.join(out, 'library.json'));
+fs.rmSync(tmp, { recursive: true });

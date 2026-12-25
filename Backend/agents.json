@@ -1,0 +1,118 @@
+[
+  {
+    "id": "video-editing",
+    "name": "Video Editing Agent",
+    "summary": "Upload footage, describe the edit you want, preview it and export the finished video.",
+    "features": [
+      "Edit by chatting",
+      "Timeline and effects",
+      "Subtitles from speech",
+      "Reels and full videos"
+    ],
+    "dir": "Backend/video-editing",
+    "keys": [
+      {
+        "name": "claude",
+        "label": "Claude AI",
+        "vars": [
+          "ANTHROPIC_API_KEY"
+        ]
+      },
+      {
+        "name": "s3",
+        "label": "Cloud copies (S3)",
+        "vars": [
+          "S3_BUCKET",
+          "S3_ACCESS_KEY_ID",
+          "S3_SECRET_ACCESS_KEY"
+        ],
+        "optional": true
+      }
+    ],
+    "port": 4501
+  },
+  {
+    "id": "meta-ads-manager",
+    "name": "Meta Ads Manager Agent",
+    "summary": "Plan, publish and improve Facebook and Instagram campaigns. You approve every change.",
+    "features": [
+      "Campaign builder",
+      "Ad copy and creatives",
+      "Budget advice",
+      "Reports"
+    ],
+    "dir": "Backend/meta-ads-manager",
+    "keys": [
+      {
+        "name": "claude",
+        "label": "Claude AI",
+        "vars": [
+          "ANTHROPIC_API_KEY"
+        ]
+      },
+      {
+        "name": "meta",
+        "label": "Meta app",
+        "vars": [
+          "META_APP_ID",
+          "META_APP_SECRET"
+        ]
+      },
+      {
+        "name": "openai",
+        "label": "AI photos (OpenAI)",
+        "vars": [
+          "OPENAI_API_KEY"
+        ],
+        "optional": true
+      }
+    ],
+    "port": 4502
+  },
+  {
+    "id": "seo-manager",
+    "name": "SEO Manager Agent",
+    "summary": "Audit your website, follow its Google results, research keywords and write articles.",
+    "features": [
+      "Site audits",
+      "Search Console and Analytics",
+      "Keyword tracking",
+      "AI blog writer"
+    ],
+    "dir": "Backend/seo-manager",
+    "keys": [
+      {
+        "name": "claude",
+        "label": "Claude AI",
+        "vars": [
+          "ANTHROPIC_API_KEY"
+        ]
+      },
+      {
+        "name": "google",
+        "label": "Google sign-in",
+        "vars": [
+          "GOOGLE_CLIENT_ID",
+          "GOOGLE_CLIENT_SECRET"
+        ]
+      },
+      {
+        "name": "google-key",
+        "label": "Google API key",
+        "vars": [
+          "GOOGLE_API_KEY"
+        ]
+      },
+      {
+        "name": "dfs",
+        "label": "DataForSEO",
+        "vars": [
+          "DATAFORSEO_LOGIN",
+          "DATAFORSEO_PASSWORD"
+        ],
+        "optional": true
+      }
+    ],
+    "port": 4503
+  }
+]

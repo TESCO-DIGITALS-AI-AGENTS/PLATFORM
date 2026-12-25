@@ -1,0 +1,28 @@
+{
+  "name": "tesco-digitals-ai-agents",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "workspaces": [
+    "Backend/server",
+    "Backend/video-editing/shared",
+    "Backend/video-editing/graphics",
+    "Frontend/*"
+  ],
+  "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "import-data": "node Backend/database/import-data.mjs",
+    "build": "node scripts/build.mjs",
+    "start": "npm run start -w platform-server",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p Frontend/dashboard/tsconfig.json --noEmit && tsc -p Frontend/video-editing/tsconfig.json --noEmit && tsc -p Frontend/meta-ads-manager/tsconfig.json --noEmit && tsc -p Frontend/seo-manager/tsconfig.json --noEmit",
+    "test": "node --import tsx --test \"Backend/tests/*.test.ts\""
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

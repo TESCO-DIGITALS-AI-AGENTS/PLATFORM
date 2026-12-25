@@ -1,0 +1,71 @@
+import mongoose, { Schema, type HydratedDocument, type InferSchemaType } from 'mongoose';
+
+export type Uid = mongoose.Types.ObjectId;
+const Mixed = Schema.Types.Mixed;
+const opts = { timestamps: true, minimize: false } as const;
+const owner = { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true } as const;
+
+const userSchema = new Schema({
+  email: { type: String, required: true, unique: true }, name: { type: String, required: true }, passHash: { type: String, required: true },
+  settings: {
+    mode: { type: String, enum: ['manual', 'assistant', 'automation'], default: 'assistant' },
+    limits: {
+      maxDailyTotal: { type: Number, default: 0 }, maxChangePct: { type: Number, default: 20 },
+      maxActionsPerDay: { type: Number, default: 5 }, minSpend: { type: Number, default: 500 },
+    },
+    // Nothing is allowed until the user switches it on.
+    allow: { pause: { type: Boolean, default: false }, decrease: { type: Boolean, default: false }, increase: { type: Boolean, default: false } },
+    reports: { daily: { type: Boolean, default: false }, weekly: { type: Boolean, default: true }, monthly: { type: Boolean, default: true } },
+  },
+}, opts);
+export const User = mongoose.model('User', userSchema);
+export type UserDoc = HydratedDocument<InferSchemaType<typeof userSchema>>;
+
+export const Session = mongoose.model('Session', new Schema({ hash: { type: String, unique: true }, user: owner, expires: { type: Date, expires: 0 } }));
+export const OAuthState = mongoose.model('OAuthState', new Schema({ hash: { type: String, unique: true }, user: owner, expires: { type: Date, expires: 0 } }));
+
+const connectionSchema = new Schema({
+  user: { ...owner, unique: true }, sealedToken: { type: String, required: true }, status: { type: String, default: 'ok' }, statusReason: String,
+  metaUserId: String, metaName: String, scopes: [String], declined: [String], expiresAt: Date, checkedAt: Date,
+  business: { id: String, name: String },
+  account: { id: String, name: String, currency: String, timezone: String, status: Number },
+  page: { id: String, name: String }, instagram: { id: String, username: String }, pixel: { id: String, name: String },
+}, opts);
+export const Connection = mongoose.model('Connection', connectionSchema);
+export type ConnectionDoc = HydratedDocument<InferSchemaType<typeof connectionSchema>>;
+
+const draftSchema = new Schema({ user: owner, accountId: String, prompt: String, plan: Mixed, advice: Mixed, status: { type: String, default: 'draft' }, metaIds: { type: Mixed, default: {} } }, opts);
+export const Draft = mongoose.model('Draft', draftSchema);
+export type DraftDoc = HydratedDocument<InferSchemaType<typeof draftSchema>>;
+
+const actionSchema = new Schema({
+  user: owner, accountId: { type: String, required: true }, op: { type: String, required: true }, params: Mixed, target: String,
+  source: { type: String, enum: ['user', 'ai', 'automation'], required: true }, reason: String,
+  preview: Mixed, guard: Mixed, status: { type: String, default: 'pending', index: true }, auto: Boolean, result: Mixed, error: String, decidedAt: Date, expiresAt: Date,
+}, opts);
+export const Action = mongoose.model('Action', actionSchema);
+export type ActionDoc = HydratedDocument<InferSchemaType<typeof actionSchema>>;
+
+const logSchema = new Schema({ user: owner, accountId: String, actor: { type: String, enum: ['user', 'ai', 'automation', 'system'] }, type: String, summary: String, detail: Mixed, ok: { type: Boolean, default: true } }, opts);
+logSchema.index({ user: 1, createdAt: -1 });
+export const Log = mongoose.model('Log', logSchema);
+
+export const Chat = mongoose.model('Chat', new Schema({ user: owner, accountId: String, title: String, history: { type: [Mixed], default: [] }, view: { type: [Mixed], default: [] }, busyUntil: Date }, opts));
+
+const mediaSchema = new Schema({ user: owner, kind: String, mime: String, file: String, name: String, width: Number, height: Number, bytes: Number, source: String, prompt: String, svg: String, uploads: { type: Mixed, default: {} } }, opts);
+export const Media = mongoose.model('Media', mediaSchema);
+export type MediaDoc = HydratedDocument<InferSchemaType<typeof mediaSchema>>;
+
+/** Copy sets, creative concepts, audience research and competitor research the AI produced. */
+export const Saved = mongoose.model('Saved', new Schema({ user: owner, kind: { type: String, index: true }, input: Mixed, output: Mixed }, opts));
+
+const reportSchema = new Schema({ user: owner, accountId: String, accountName: String, currency: String, kind: String, since: String, until: String, auto: Boolean, data: Mixed, ai: Mixed }, opts);
+reportSchema.index({ user: 1, accountId: 1, kind: 1, since: 1, until: 1 }, { unique: true });
+export const Report = mongoose.model('Report', reportSchema);
+export type ReportDoc = HydratedDocument<InferSchemaType<typeof reportSchema>>;
+
+export const Analysis = mongoose.model('Analysis', new Schema({ user: owner, accountId: String, result: Mixed }, opts));
+
+export async function log(user: Uid, actor: 'user' | 'ai' | 'automation' | 'system', type: string, summary: string, extra: { detail?: unknown; ok?: boolean; accountId?: string } = {}) {
+  await Log.create({ user, actor, type, summary, ...extra });
+}

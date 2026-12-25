@@ -1,0 +1,13 @@
+import { useState } from 'react';
+import { ListChecks } from 'lucide-react';
+import { Badge, Button, Card, Empty, Loading, Page, Problem, Tabs } from '../components/ui';
+import { api, useApi } from '../lib/api';
+import { useAction, useApp } from '../lib/app';
+const O: Record<string, number> = { high: 0, medium: 1, low: 2 };
+export default function Tasks() {
+  const { path, status, say } = useApp(), t = useApi<any[]>(`${path}/tasks`), { busy, run } = useAction(), [tab, setTab] = useState<'open' | 'done' | 'dismissed'>('open'), list = (t.data ?? []).filter((x) => x.status === tab).sort((a, b) => O[a.impact] - O[b.impact]);
+  const go = (ai: boolean) => run(ai ? 'ai' : 'rules', async () => { const r = await api(`${path}/tasks/refresh`, { body: { ai } }); t.reload(); say(r.found ? 'The list is up to date.' : 'Nothing to recommend yet. Run a site audit first.'); }), mark = (x: any, s: string) => run(x._id, async () => { await api(`${path}/tasks/${x._id}`, { method: 'PUT', body: { status: s } }); t.reload(); });
+  return <Page title="SEO Recommendations" note="What to do next, each with the finding behind it." actions={<><Button busy={busy === 'rules'} onClick={() => go(false)}>Update from latest checks</Button><Button kind="primary" disabled={!status!.claude.ready} busy={busy === 'ai'} onClick={() => go(true)}>Ask Claude</Button></>}>
+    <Tabs label="Status" value={tab} onChange={setTab} items={[['open', 'To do'], ['done', 'Done'], ['dismissed', 'Not needed']]} />
+    {t.error ? <Problem error={t.error} /> : !t.data ? <Loading /> : list.length ? <div className="space-y-3">{list.map((x) => <Card key={x._id}><div className="flex flex-wrap gap-4 justify-between"><div className="min-w-0 flex-1 basis-80 space-y-1"><h2 className="text-[15px]">{x.title}</h2><p className="text-soft">{x.why}</p><p>{x.how}</p><p className="text-soft text-[13px]">{x.source}: {x.evidence}</p></div><div className="flex flex-col items-end gap-2"><div className="flex gap-1.5"><Badge tone={x.impact === 'high' ? 'bad' : x.impact === 'medium' ? 'warn' : 'plain'}>{x.impact} impact</Badge><Badge>{x.effort} effort</Badge></div><div className="flex gap-1">{tab === 'open' ? <><Button small busy={busy === x._id} onClick={() => mark(x, 'done')}>Done</Button><Button small kind="quiet" onClick={() => mark(x, 'dismissed')}>Not needed</Button></> : <Button small onClick={() => mark(x, 'open')}>Open again</Button>}</div></div></div></Card>)}</div> : <Card><Empty icon={<ListChecks />} title={tab === 'open' ? 'Nothing to do' : 'Nothing here'}>{tab === 'open' && 'Run a site audit, or connect Search Console, and recommendations appear here.'}</Empty></Card>}</Page>;
+}

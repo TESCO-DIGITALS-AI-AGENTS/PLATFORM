@@ -1,0 +1,19 @@
+@import 'tailwindcss';
+@theme {
+  --font-sans: 'Inter', 'Nirmala UI', 'Segoe UI', system-ui, sans-serif;
+  --font-display: 'Space Grotesk', 'Inter', sans-serif;
+  --color-ink: #0e0f12; --color-panel: #15171b; --color-raised: #1d2026; --color-hover: #262a32; --color-line: #2b2f38;
+  --color-fg: #eef0f3; --color-soft: #b4bac5; --color-mute: #8a919e;
+  --color-accent: #ff6a3d; --color-accent-soft: #3a2119; --color-good: #4cc38a; --color-warn: #f0b429; --color-bad: #ff6369;
+  --color-t-video: #3b6fd4; --color-t-text: #a06be0; --color-t-overlay: #2f9e8f; --color-t-music: #3d9a50; --color-t-voice: #c78a1e; --color-t-sfx: #c2557a; --color-t-sub: #6b7280;
+}
+@layer base {
+  html, body, #root { height: 100%; }
+  body { background: var(--color-ink); color: var(--color-fg); font-family: var(--font-sans); font-size: 14px; -webkit-font-smoothing: antialiased; color-scheme: dark; }
+  button:not(:disabled), [role='button'], select, label:has(input[type='checkbox']) { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; }
+  * { scrollbar-width: thin; scrollbar-color: #3a3f4a transparent; }
+  input[type='range'] { accent-color: var(--color-accent); height: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }

@@ -1,0 +1,145 @@
+[
+ {
+  "id": "rising-horizon",
+  "name": "Rising Horizon",
+  "role": "music",
+  "tags": [
+   "cinematic"
+  ],
+  "bpm": 72
+ },
+ {
+  "id": "silk-and-gold",
+  "name": "Silk and Gold",
+  "role": "music",
+  "tags": [
+   "elegant"
+  ],
+  "bpm": 84
+ },
+ {
+  "id": "runway-122",
+  "name": "Runway 122",
+  "role": "music",
+  "tags": [
+   "house"
+  ],
+  "bpm": 122
+ },
+ {
+  "id": "concrete-140",
+  "name": "Concrete 140",
+  "role": "music",
+  "tags": [
+   "street"
+  ],
+  "bpm": 140
+ },
+ {
+  "id": "late-window",
+  "name": "Late Window",
+  "role": "music",
+  "tags": [
+   "lofi"
+  ],
+  "bpm": 78
+ },
+ {
+  "id": "bright-side",
+  "name": "Bright Side",
+  "role": "music",
+  "tags": [
+   "upbeat"
+  ],
+  "bpm": 116
+ },
+ {
+  "id": "clear-signal",
+  "name": "Clear Signal",
+  "role": "music",
+  "tags": [
+   "corporate"
+  ],
+  "bpm": 104
+ },
+ {
+  "id": "whoosh",
+  "name": "Whoosh",
+  "role": "sfx",
+  "tags": [
+   "transition",
+   "movement"
+  ]
+ },
+ {
+  "id": "whoosh-low",
+  "name": "Deep Whoosh",
+  "role": "sfx",
+  "tags": [
+   "transition"
+  ]
+ },
+ {
+  "id": "riser",
+  "name": "Riser",
+  "role": "sfx",
+  "tags": [
+   "build",
+   "tension"
+  ]
+ },
+ {
+  "id": "impact",
+  "name": "Cinematic Impact",
+  "role": "sfx",
+  "tags": [
+   "hit",
+   "reveal"
+  ]
+ },
+ {
+  "id": "sub-drop",
+  "name": "Sub Drop",
+  "role": "sfx",
+  "tags": [
+   "bass",
+   "drop"
+  ]
+ },
+ {
+  "id": "shimmer",
+  "name": "Logo Shimmer",
+  "role": "sfx",
+  "tags": [
+   "logo",
+   "reveal",
+   "sparkle"
+  ]
+ },
+ {
+  "id": "click",
+  "name": "Interface Click",
+  "role": "sfx",
+  "tags": [
+   "ui"
+  ]
+ },
+ {
+  "id": "shutter",
+  "name": "Camera Shutter",
+  "role": "sfx",
+  "tags": [
+   "photo",
+   "flash"
+  ]
+ },
+ {
+  "id": "glitch",
+  "name": "Glitch",
+  "role": "sfx",
+  "tags": [
+   "digital",
+   "streetwear"
+  ]
+ }
+]
