@@ -10,7 +10,8 @@ export async function api<T = any>(path: string, o: { method?: string; body?: un
   catch (e) { if ((e as Error).name === 'AbortError') throw e; throw new ApiError('The app server is not answering. Check that it is still running.', 0); }
   let j = await r.json().catch(() => null), status = r.status;
   if (j?.late === true) { status = j.status; j = j.body; }
-  if (status >= 400) { if (status === 401 && !path.startsWith('/auth')) window.dispatchEvent(new Event('signed-out')); throw new ApiError(j?.error ?? 'Something went wrong. Try again.', status, j?.code); }
+  // Only the app's own sign-in ending leads to the sign-in page. A Google connection that ended also answers 401, and is shown on the page instead.
+  if (status >= 400) { if (status === 401 && j?.code === 'SIGN_IN') window.dispatchEvent(new Event('signed-out')); throw new ApiError(j?.error ?? 'Something went wrong. Try again.', status, j?.code); }
   return j as T;
 }
 /** Loads data and keeps the previous answer on screen while a new one is on its way. */
