@@ -11,7 +11,7 @@ export const BT709 = ['-colorspace', 'bt709', '-color_primaries', 'bt709', '-col
 export type Stage = (stage: string, progress: number) => void;
 
 /** Everything derived from an upload. The original file is only ever read. */
-export async function ingest(file: string, dir: string, info: Probe, isMusic: boolean, stage: Stage, signal?: AbortSignal): Promise<{ analysis: Analysis; duration: number }> {
+export async function ingest(file: string, dir: string, info: Probe, isMusic: boolean | 'both', stage: Stage, signal?: AbortSignal): Promise<{ analysis: Analysis; duration: number }> {
   await fs.mkdir(dir, { recursive: true });
   const analysis: Analysis = { scenes: [], samples: [], peaks: [], loudness: null, silences: [], beats: [], bpm: 0, sprite: null };
   let duration = info.duration;
@@ -50,7 +50,7 @@ export async function ingest(file: string, dir: string, info: Probe, isMusic: bo
     await ffmpeg(['-i', file, '-map', '0:a:0', '-ac', '1', '-ar', '22050', '-c:a', 'pcm_s16le', wav], { signal });
     const r = await python<{ peaks: number[]; loud: number[]; beats: number[]; bpm: number }>('analyze_audio.py', [wav, ...(isMusic || info.kind === 'audio' ? ['--beats'] : [])], { signal });
     Object.assign(analysis, { peaks: r.peaks, beats: r.beats, bpm: r.bpm });
-    analysis.speech = isMusic ? [] : await findSpeech(file, dir, signal);
+    analysis.speech = isMusic === true ? [] : await findSpeech(file, dir, signal);
     const log = await ffmpeg(['-i', wav, '-af', 'silencedetect=noise=-38dB:d=0.6,ebur128=framelog=quiet:peak=true', '-f', 'null', '-'], { signal });
     const I = Number(/Integrated loudness:\s+I:\s+(-?[\d.]+|-inf)/.exec(log)?.[1] ?? -70), P = Number(/Peak:\s+(-?[\d.]+)/.exec(log)?.[1] ?? -90);
     analysis.loudness = { integrated: Number.isFinite(I) ? I : -70, peak: Number.isFinite(P) ? P : -90, silent: !(I > -60) };

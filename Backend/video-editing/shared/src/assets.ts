@@ -29,11 +29,11 @@ export interface Analysis {
 export interface Transcript { language: string; segments: { start: number; end: number; text: string; words: { t: string; s: number; e: number }[] }[] }
 
 export interface Asset {
-  id: string; name: string; kind: AssetKind; role: 'footage' | 'music' | 'sfx' | 'voiceover' | 'logo' | 'image';
+  id: string; name: string; kind: AssetKind; role: 'footage' | 'music' | 'sfx' | 'voiceover' | 'logo' | 'image' | 'reference';
   status: 'processing' | 'ready' | 'failed'; error?: string; stage?: string; progress?: number;
   duration: number; width: number; height: number; fps: number; hasAudio: boolean; codec: string; size: number;
   url: string; proxyUrl: string; thumbUrl: string;
-  analysis: Analysis | null; transcript: Transcript | null; described: boolean;
+  analysis: Analysis | null; transcript: Transcript | null; described: boolean; /** The style guide written from this reference video. */ guideId?: string | null;
   tags: string[]; license: string; builtin: boolean; projectId: string | null; createdAt: string;
 }
 export interface BrandKit { name: string; tagline: string; primary: string; accent: string; background: string; font: string; logoAssetId: string | null; cardStyle: string }

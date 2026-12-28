@@ -87,12 +87,12 @@ export function styleClips(t: Timeline, style: EditStyle, only?: Set<string>): v
 }
 
 /** Trim (or extend, where footage allows) footage so the edit lasts `seconds`. */
-export function fitDuration(t: Timeline, seconds: number, assets: Asset[]): void {
+export function fitDuration(t: Timeline, seconds: number, assets: Asset[], held: ReadonlySet<string> = new Set()): void {
   const byId = new Map(assets.map((a) => [a.id, a]));
   for (let pass = 0; pass < 12; pass++) {
     const diff = layout(t).duration - seconds;
     if (Math.abs(diff) < 0.5 / t.fps) return;
-    const flex = t.clips.filter((c) => c.kind !== 'card');
+    const flex = t.clips.filter((c) => c.kind !== 'card' && !held.has(c.id));
     if (!flex.length) return;
     // Spreading a few frames over many shots only bounces on frame rounding: take them from the longest shot.
     if (Math.abs(diff) < 0.5 && (diff > 0 || pass > 2)) {
@@ -129,7 +129,7 @@ export function fitDuration(t: Timeline, seconds: number, assets: Asset[]): void
 }
 
 /** Move every cut onto a beat of the music by trimming or extending the shot before it. Returns cuts moved. */
-export function syncToBeats(t: Timeline, assets: Asset[], audioId?: string, every = 1): number {
+export function syncToBeats(t: Timeline, assets: Asset[], audioId?: string, every = 1, held: ReadonlySet<string> = new Set()): number {
   const music = audioId ? t.audio.find((a) => a.id === audioId) : t.audio.find((a) => a.kind === 'music');
   if (!music) throw new Error('There is no music on the timeline to sync to. Add music first.');
   const asset = assets.find((a) => a.id === music.assetId);
@@ -139,7 +139,7 @@ export function syncToBeats(t: Timeline, assets: Asset[], audioId?: string, ever
   let moved = 0;
   for (let i = 0; i < t.clips.length - 1; i++) {
     const c = t.clips[i];
-    if (c.kind === 'card') continue;
+    if (c.kind === 'card' || held.has(c.id)) continue;
     const lay = layout(t);
     const start = lay.clips[i].from / t.fps, half = lay.clips[i + 1].overlap / t.fps / 2;
     const cut = start + lay.clips[i].frames / t.fps - half;

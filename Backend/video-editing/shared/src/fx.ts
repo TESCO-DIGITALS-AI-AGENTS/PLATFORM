@@ -1,4 +1,4 @@
-import { motionAt } from './layout';
+import { cropPosition, motionAt } from './layout';
 import type { AudioItem, Blur, Chroma, Clip, Key, KeyProp, Keys, Mask, Overlay, TextItem, Timeline, TRANSITIONS } from './timeline';
 
 /**
@@ -117,6 +117,27 @@ export function shapeCss(s: Pick<Mask | Blur, 'shape' | 'x' | 'y' | 'w' | 'h' | 
   list = [ramp('to right', s.x, s.w / 2), ramp('to bottom', s.y, s.h / 2)];
   if (invert) return { maskImage: [full, ...list].join(', '), maskComposite: 'exclude, intersect', maskRepeat: 'no-repeat' };
   return { maskImage: list.join(', '), maskComposite: 'intersect', maskRepeat: 'no-repeat' };
+}
+/** The blur shape at a moment. Keyframes let it follow a subject. */
+export const blurArea = (x: Pick<Clip | Overlay, 'blur' | 'keys'>, t: number): Blur => {
+  if (!hasKeys(x.keys, 'areaX', 'areaY', 'areaSize')) return x.blur;
+  const k = valueAt(x.keys.areaSize, t, 1); return { ...x.blur, x: valueAt(x.keys.areaX, t, x.blur.x), y: valueAt(x.keys.areaY, t, x.blur.y), w: x.blur.w * k, h: x.blur.h * k };
+};
+export const effectOrder = (t: Timeline) => (t.effects ?? []).filter((e) => !e.hidden);
+/**
+ * Where a point of the original picture lands in the frame, both 0 to 1. `fitted` stops before zooms, moves and turns,
+ * which is where blur shapes live; `frame` is where text and layers go.
+ */
+export function pictureToFrame(c: Clip, a: { width: number; height: number }, t: Timeline, time: number, seconds: number, x: number, y: number) {
+  const W = t.width, H = t.height, cover = c.fit === 'cover', s = (cover ? Math.max : Math.min)(W / a.width, H / a.height), w = a.width * s, h = a.height * s;
+  const p = cover ? cropPosition(a.width, a.height, W, H, c.focusX, c.focusY) : { x: 0.5, y: 0.5 };
+  const fx = x * w + (W - w) * p.x, fy = y * h + (H - h) * p.y, q = clipPose(c, time, seconds, W, H, t.fps), m = mul(q.matrix, q.motion);
+  return { fitted: { x: fx / W, y: fy / H }, frame: { x: (m[0] * fx + m[2] * fy + m[4]) / W, y: (m[1] * fx + m[3] * fy + m[5]) / H }, zoom: Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])), scale: { x: w / W, y: h / H } };
+}
+/** The other way round: a point in the frame back to the original picture. */
+export function frameToPicture(c: Clip, a: { width: number; height: number }, t: Timeline, time: number, seconds: number, x: number, y: number) {
+  const o = pictureToFrame(c, a, t, time, seconds, 0, 0).frame, i = pictureToFrame(c, a, t, time, seconds, 1, 0).frame, j = pictureToFrame(c, a, t, time, seconds, 0, 1).frame;
+  const A = i.x - o.x, B = i.y - o.y, C = j.x - o.x, D = j.y - o.y, det = A * D - B * C || 1e-9, dx = x - o.x, dy = y - o.y; return { x: (dx * D - dy * C) / det, y: (dy * A - dx * B) / det };
 }
 export const hexRgb = (h: string): [number, number, number] => { const v = parseInt(/^#?([0-9a-f]{6})$/i.exec(h)?.[1] ?? '00b140', 16); return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
 /**

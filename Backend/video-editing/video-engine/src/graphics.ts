@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { type Clip, type Timeline, layout, placeCues, subtitleY, textOrder } from '@ave/shared';
+import { type Clip, type Timeline, effectOrder, layout, placeCues, subtitleY, textOrder } from '@ave/shared';
 import { bundle } from '@remotion/bundler';
 import { makeCancelSignal, openBrowser, renderFrames, renderMedia, selectComposition } from '@remotion/renderer';
 import { FFMPEG, ROOT } from './env';
@@ -61,15 +61,15 @@ export interface Layer { file: string; from: number; frames: number }
 /** Titles, rendered with transparency only for the stretches where something is on screen. */
 export async function renderTitles(t: Timeline, dir: string, signal?: AbortSignal, onProgress?: (p: number) => void): Promise<Layer[]> {
   const total = layout(t).totalFrames;
-  const texts = textOrder(t);
-  const spans = texts.map((x) => [Math.max(0, Math.floor(x.start * t.fps)), Math.min(total, Math.ceil((x.start + x.duration) * t.fps))]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
+  const texts = textOrder(t), effects = effectOrder(t);
+  const spans = [...effects, ...texts].map((x) => [Math.max(0, Math.floor(x.start * t.fps)), Math.min(total, Math.ceil((x.start + x.duration) * t.fps))]).filter(([a, b]) => b > a).sort((a, b) => a[0] - b[0]);
   const groups: number[][] = [];
   for (const [a, b] of spans) { const g = groups.at(-1); if (g && a <= g[1]) g[1] = Math.max(g[1], b); else groups.push([a, b]); }
   const all = groups.reduce((n, [a, b]) => n + b - a, 0); let done = 0;
   const out: Layer[] = [];
   for (const [i, [from, to]] of groups.entries()) {
     const file = path.join(dir, `titles_${i}.mov`);
-    await media('graphics', { width: t.width, height: t.height, fps: t.fps, frames: to - from, from, texts: texts.filter((x) => x.start * t.fps < to && (x.start + x.duration) * t.fps > from) }, file, true, signal, (p) => onProgress?.((done + p * (to - from)) / all));
+    await media('graphics', { width: t.width, height: t.height, fps: t.fps, frames: to - from, from, texts: texts.filter((x) => x.start * t.fps < to && (x.start + x.duration) * t.fps > from), effects: effects.filter((x) => x.start * t.fps < to && (x.start + x.duration) * t.fps > from) }, file, true, signal, (p) => onProgress?.((done + p * (to - from)) / all));
     done += to - from; out.push({ file, from, frames: to - from });
   }
   return out;

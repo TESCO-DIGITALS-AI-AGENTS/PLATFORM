@@ -1,17 +1,17 @@
 import { z } from 'zod';
 import type { Asset, BrandKit } from './assets';
 import { buildSequence, fitDuration, styleClips, syncToBeats } from './autoEdit';
-import { scaleKeys, sliceKeys } from './fx';
+import { pictureToFrame, scaleKeys, sliceKeys } from './fx';
 import { clipDuration, clipTimeToSource, layout, placeCues, sourceToClipTime, speedSteps } from './layout';
 import { findRepeats } from './prepared';
 import { STYLE_IDS, styleById } from './styles';
 import {
-  type AudioItem, BLENDS, CARD_STYLES, type Clip, EASES, FONTS, FORMATS, GRADES, KEY_PROPS, KEY_RANGE, type Keys, MOTIONS, OVERLAY_ANIMATIONS, type Overlay, RAMPS, SHAPES, SUBTITLE_STYLES, TEXT_ANIMATIONS, type TextItem, TRANSITIONS,
-  type Timeline, makeClip, uid, zAudio, zClip, zCue, zOverlay, zText, zTimeline,
+  type AudioItem, BLENDS, CARD_STYLES, type Clip, EASES, EFFECTS, type EffectItem, FONTS, FORMATS, GRADES, KEY_PROPS, KEY_RANGE, type Key, type Keys, MOTIONS, OVERLAY_ANIMATIONS, type Overlay, RAMPS, SHAPES, SUBTITLE_STYLES, TEXT_ANIMATIONS, type TextItem, TRANSITIONS,
+  type Timeline, makeClip, uid, zAudio, zClip, zCue, zEffect, zOverlay, zText, zTimeline,
 } from './timeline';
 
 /** Every edit, whether made by hand or by an agent, is one of these operations. */
-export interface OpContext { assets: Asset[]; brand: BrandKit }
+export interface OpContext { assets: Asset[]; brand: BrandKit; /** Items that must come out unchanged, because the request is about another part of the video. */ protect?: ReadonlySet<string> }
 type Scope = 'scene' | 'audio' | 'text';
 interface Op<S extends z.ZodType> { description: string; schema: S; scope: Scope; /** Only for the interface; agents never see it. */ ui?: boolean; apply: (t: Timeline, i: z.infer<S>, ctx: OpContext) => string }
 const op = <S extends z.ZodType>(scope: Scope, description: string, schema: S, apply: Op<S>['apply']): Op<S> => ({ scope, description, schema, apply });
@@ -32,15 +32,19 @@ export class OpError extends Error { constructor(m: string) { super(m); this.nam
 const fail = (m: string): never => { throw new OpError(m); };
 const find = <T extends { id: string }>(list: T[], id: string, what: string): T => list.find((x) => x.id === id) ?? fail(`No ${what} with id "${id}".`);
 /** Like find, but refuses items the person has locked. */
-const open = <T extends { id: string; locked: boolean }>(list: T[], id: string, what: string, p: { locked?: boolean } = {}): T => { const x = find(list, id, what); return x.locked && p.locked !== false ? fail(`That ${what} is locked. Unlock it first.`) : x; };
-type Item = { type: 'clip'; x: Clip } | { type: 'overlay'; x: Overlay } | { type: 'text'; x: TextItem } | { type: 'audio'; x: AudioItem };
+const open = <T extends { id: string; locked: boolean }>(list: T[], id: string, what: string, p: { locked?: boolean } = {}): T => { const x = find(list, id, what); return x.locked && p.locked !== false ? fail(what === 'clip' ? 'That shot is approved, so it stays as it is. Untick Approved under Adjust to change it.' : `That ${what} is locked. Unlock it first.`) : x; };
+/** Approved shots and protected items during one operation. Operations run one at a time, start to end. */
+let held: ReadonlySet<string> = new Set();
+type Item = { type: 'clip'; x: Clip } | { type: 'effect'; x: EffectItem } | { type: 'overlay'; x: Overlay } | { type: 'text'; x: TextItem } | { type: 'audio'; x: AudioItem };
 export function itemById(t: Timeline, id: string): Item | null {
   const c = t.clips.find((x) => x.id === id); if (c) return { type: 'clip', x: c }; const o = t.overlays.find((x) => x.id === id); if (o) return { type: 'overlay', x: o };
-  const w = t.texts.find((x) => x.id === id); if (w) return { type: 'text', x: w }; const a = t.audio.find((x) => x.id === id); return a ? { type: 'audio', x: a } : null;
+  const w = t.texts.find((x) => x.id === id); if (w) return { type: 'text', x: w }; const a = t.audio.find((x) => x.id === id); if (a) return { type: 'audio', x: a }; const e = (t.effects ?? []).find((x) => x.id === id); return e ? { type: 'effect', x: e } : null;
 }
-const item = (t: Timeline, id: string): Item => { const i = itemById(t, id) ?? fail(`Nothing on the timeline has the id "${id}".`); if (i.type !== 'clip' && i.x.locked) fail('That item is locked. Unlock it first.'); return i; };
+const item = (t: Timeline, id: string): Item => { const i = itemById(t, id) ?? fail(`Nothing on the timeline has the id "${id}".`); if (i.x.locked) fail(i.type === 'clip' ? 'That shot is approved, so it stays as it is. Untick Approved under Adjust to change it.' : 'That item is locked. Unlock it first.'); return i; };
+/** "All" means everything that is not approved. */
+const free = (cs: Clip[]) => { const l = cs.filter((c) => !held.has(c.id)); return cs.length && !l.length ? fail('Every shot is approved and locked. Unlock the ones to change first.') : l; };
 /** Clips and layers: everything with a picture that effects can be applied to. */
-const pictures = (t: Timeline, sel: 'all' | string[]): (Clip | Overlay)[] => sel === 'all' ? t.clips.filter((c) => c.kind !== 'card') : sel.map((id) => { const i = item(t, id); return i.type === 'clip' || i.type === 'overlay' ? i.x : fail('This effect works on clips and layers, not on text or sound.'); });
+const pictures = (t: Timeline, sel: 'all' | string[]): (Clip | Overlay)[] => sel === 'all' ? free(t.clips.filter((c) => c.kind !== 'card')) : sel.map((id) => { const i = item(t, id); return i.type === 'clip' || i.type === 'overlay' ? i.x : fail('This effect works on clips and layers, not on text or sound.'); });
 const count = (n: number, what = 'item') => `${n} ${what}${n === 1 ? '' : 's'}`;
 /** The lowest track with room for something at this time. */
 const freeTrack = (list: { start: number; duration: number; track: number }[], start: number, duration: number, from = 0) => { for (let k = from; k < 9; k++) if (!list.some((x) => x.track === k && x.start < start + duration - 0.01 && x.start + x.duration > start + 0.01)) return k; return 9; };
@@ -48,10 +52,11 @@ const asset = (ctx: OpContext, id: string, ...kinds: Asset['kind'][]): Asset => 
   const a = ctx.assets.find((x) => x.id === id) ?? fail(`No media with id "${id}" in this project or library.`);
   if (kinds.length && !kinds.includes(a.kind)) fail(`"${a.name}" is ${a.kind}, but this needs ${kinds.join(' or ')}.`);
   if (a.status !== 'ready') fail(`"${a.name}" is still being processed.`);
+  if (a.role === 'reference') fail(`"${a.name}" is a reference for the style only. It is never used in the video itself.`);
   return a;
 };
 const pick = (t: Timeline, sel: 'all' | string[], cards = false): Clip[] =>
-  sel === 'all' ? t.clips.filter((c) => cards || c.kind !== 'card') : sel.map((id) => find(t.clips, id, 'clip'));
+  sel === 'all' ? free(t.clips.filter((c) => cards || c.kind !== 'card')) : sel.map((id) => open(t.clips, id, 'clip'));
 const defined = <T extends object>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as Partial<T>;
 const n1 = (v: number) => Math.round(v * 100) / 100;
 
@@ -109,7 +114,7 @@ function removeRange(t: Timeline, from: number, to: number) {
     if (lost > 0 && i.start >= from) { if (i.offset !== undefined) next.offset = i.offset + lost * (i.speed ?? 1); if (i.keys) next.keys = sliceKeys(i.keys, lost, i.duration); }
     return [next];
   });
-  t.texts = shift(t.texts); t.overlays = shift(t.overlays);
+  t.texts = shift(t.texts); t.overlays = shift(t.overlays); t.effects = shift(t.effects);
   // Music keeps playing under the cut; everything else moves with the picture.
   t.audio = t.audio.flatMap((i) => (i.kind === 'music' && i.start <= from ? [i] : shift([i])));
   t.subtitles.cues = t.subtitles.cues.flatMap((c) => {
@@ -134,6 +139,7 @@ export function tidy(t: Timeline, ctx: OpContext): void {
   t.audio = t.audio.filter((a) => a.start < end - 0.05);
   t.texts = t.texts.filter((x) => x.start < end - 0.05).map((x) => ({ ...x, duration: Math.max(0.1, Math.min(x.duration, end - x.start)) }));
   t.overlays = t.overlays.filter((x) => x.start < end - 0.05).map((x) => ({ ...x, duration: Math.max(0.1, Math.min(x.duration, end - x.start)) }));
+  t.effects = t.effects.filter((x) => x.start < end - 0.05).map((x) => ({ ...x, duration: Math.max(0.1, Math.min(x.duration, end - x.start)) }));
 }
 
 const addMusic = (t: Timeline, a: Asset, volume: number, extra: object = {}) => {
@@ -145,9 +151,9 @@ export function buildCues(t: Timeline, ctx: OpContext) {
   for (const a of ctx.assets) {
     if (!ids.has(a.id) || !a.transcript) continue;
     for (const seg of a.transcript.segments) {
-      // Short lines read better on screen: break long sentences at about seven words.
+      // Short lines read better on screen: break long sentences at the chosen length.
       const words = seg.words.length ? seg.words : [{ t: seg.text.trim(), s: seg.start, e: seg.end }];
-      const size = Math.ceil(words.length / Math.ceil(words.length / 7));
+      const size = Math.ceil(words.length / Math.ceil(words.length / t.subtitles.maxWords));
       for (let i = 0; i < words.length; i += size) {
         const w = words.slice(i, i + size);
         cues.push(zCue.parse({ id: uid('cue'), assetId: a.id, start: w[0].s, end: Math.max(w[0].s + 0.2, w[w.length - 1].e), text: w.map((x) => x.t).join(' '), words: seg.words.length ? w : [] }));
@@ -156,6 +162,28 @@ export function buildCues(t: Timeline, ctx: OpContext) {
   }
   t.subtitles.cues = cues;
   return cues.length;
+}
+
+/** Break the lines again for a new length, keeping corrected wording. */
+function recut(t: Timeline) {
+  const max = t.subtitles.maxWords, out: typeof t.subtitles.cues = [];
+  let run: { assetId: string; words: { t: string; s: number; e: number }[] } | null = null;
+  const flush = () => { if (!run) return; const { words, assetId } = run, size = Math.ceil(words.length / Math.ceil(words.length / max)); run = null;
+    for (let i = 0; i < words.length; i += size) { const w = words.slice(i, i + size); out.push(zCue.parse({ id: uid('cue'), assetId, start: w[0].s, end: Math.max(w[0].s + 0.2, w[w.length - 1].e), text: w.map((x) => x.t).join(' '), words: w })); } };
+  for (const c of t.subtitles.cues) {
+    if (!c.assetId || !c.words.length) { flush(); out.push(c); continue; }
+    const last = run?.words.at(-1);
+    if (!run || !last || run.assetId !== c.assetId || c.words[0].s - last.e > 0.6 || /[.!?]$/.test(last.t.trim())) { flush(); run = { assetId: c.assetId, words: [...c.words] }; } else run.words.push(...c.words);
+  }
+  flush(); t.subtitles.cues = out;
+}
+/** Hesitation sounds that never carry meaning. */
+const FILLER = /^(u+h*m+|u+h+|e+r+m*|a+h+m*|h+m+|m+h*m+)$/i;
+/** As few keyframes as possible that stay within `slack` of a measured path. */
+function thin(p: { t: number; v: number }[], slack: number): Key[] {
+  const keep = new Set([0, p.length - 1]), split = (a: number, b: number) => { let at = -1, far = slack; for (let i = a + 1; i < b; i++) { const u = (p[i].t - p[a].t) / Math.max(1e-6, p[b].t - p[a].t), d = Math.abs(p[i].v - (p[a].v + (p[b].v - p[a].v) * u)); if (d > far) { far = d; at = i; } } if (at > 0) { keep.add(at); split(a, at); split(at, b); } };
+  if (p.length > 1) split(0, p.length - 1); const l = [...keep].sort((a, b) => a - b).map((i) => ({ t: Math.max(0, p[i].t), v: p[i].v, ease: 'linear' as const }));
+  return l.length > 190 ? thin(p, slack * 1.6) : l;
 }
 
 const zGradePatch = z.object({
@@ -173,8 +201,8 @@ export const OPS = {
     t.clips.splice(Math.min(i.index ?? t.clips.length, t.clips.length), 0, c);
     return `Added ${c.label} (${n1(clipDuration(c))}s) as clip ${c.id}`;
   }),
-  set_sequence: op('scene', 'Replace all footage on the main track with a new ordered list of shots. Use this to select scenes and arrange them. Brand cards are kept. Per-shot effects are reset, so set speed, grading, motion and transitions afterwards.', z.object({ shots: z.array(z.object({ assetId: z.string(), start: sec('Source in point'), end: sec('Source out point') })).min(1).max(200) }), (t, i, ctx) => {
-    const made = i.shots.map((s) => newClip(ctx, s));
+  set_sequence: op('scene', 'Replace all footage on the main track with a new ordered list of shots. Use this to select scenes and arrange them. Brand cards are kept. Per-shot effects are reset, so set speed, grading, motion and transitions afterwards. To keep a shot that is already in the edit with all its effects, give its clipId; approved shots must be kept this way.', z.object({ shots: z.array(z.object({ assetId: z.string(), start: sec('Source in point'), end: sec('Source out point'), clipId: z.string().optional().describe('Keep this existing shot exactly as it is') })).min(1).max(200) }), (t, i, ctx) => {
+    const seen = new Set<string>(), made = i.shots.map((s) => { const c = s.clipId ? find(t.clips, s.clipId, 'clip') : t.clips.find((x) => x.locked && !seen.has(x.id) && x.assetId === s.assetId && Math.abs(x.start - s.start) < 0.1 && Math.abs(x.end - s.end) < 0.1); if (c && !seen.has(c.id)) { seen.add(c.id); return c; } return newClip(ctx, s); });
     const cards = t.clips.filter((c) => c.kind === 'card'), intro = t.clips.length > 1 && t.clips[0].kind === 'card' ? [t.clips[0]] : [];
     t.clips = [...intro, ...made, ...cards.filter((c) => !intro.includes(c))];
     return `Arranged ${made.length} shots: ${made.map((c) => c.id).join(', ')}`;
@@ -253,8 +281,8 @@ export const OPS = {
   set_motion_blur: op('scene', 'Blur movement the way a film camera does, in the footage and in zooms, shakes and keyframes. 0.5 looks like film. It slows rendering and shows in exports, not in the live preview.', z.object({ items: zItems, amount: unit('Strength, 0 removes it') }), (t, i) => {
     const xs = pictures(t, i.items); xs.forEach((x) => { x.motionBlur = i.amount; }); return i.amount ? `Added motion blur to ${count(xs.length)}` : 'Removed the motion blur';
   }),
-  set_blur: op('scene', 'Blur the picture, or only inside or outside a shape. Use inside to hide a face, plate or logo, outside to draw attention to the subject. The shape stays where it is put; it does not follow a moving subject.', z.object({ items: zItems, amount: unit('Strength, 0 removes it'), where: z.enum(['all', 'inside', 'outside']).optional(), ...zArea }), (t, { items, ...p }) => {
-    const xs = pictures(t, items); xs.forEach((x) => { Object.assign(x.blur, defined(p)); if (!p.amount) delete x.keys.blur; }); return p.amount ? `Blurred ${count(xs.length)}` : 'Removed the blur';
+  set_blur: op('scene', 'Blur the picture, or only inside or outside a shape. Use inside to hide a face, plate or logo, outside to draw attention to the subject. The shape stays where it is put; it does not follow a moving subject by itself: use track_object for that.', z.object({ items: zItems, amount: unit('Strength, 0 removes it'), where: z.enum(['all', 'inside', 'outside']).optional(), ...zArea }), (t, { items, ...p }) => {
+    const xs = pictures(t, items); xs.forEach((x) => { Object.assign(x.blur, defined(p)); if (!p.amount) for (const k of ['blur', 'areaX', 'areaY', 'areaSize'] as const) delete x.keys[k]; else if (p.x !== undefined || p.y !== undefined) { delete x.keys.areaX; delete x.keys.areaY; } }); return p.amount ? `Blurred ${count(xs.length)}` : 'Removed the blur';
   }),
   set_mask: op('scene', 'Show the picture only inside a shape, or outside it with invert. On a layer this gives round or rectangular picture-in-picture.', z.object({ items: zItems, enabled: z.boolean().optional(), invert: z.boolean().optional(), ...zArea }), (t, { items, ...p }) => {
     const xs = pictures(t, items); xs.forEach((x) => Object.assign(x.mask, { enabled: true }, defined(p))); return p.enabled === false ? 'Removed the mask' : `Masked ${count(xs.length)}`;
@@ -264,7 +292,9 @@ export const OPS = {
     return `Repositioned ${count(xs.length)}`;
   }),
   set_keyframes: op('scene', 'Animate one property of one clip, layer, text or audio item over time. keys replace the existing ones for that property; an empty list removes them. t is seconds from the start of the item, v is the value: x and y as in set_transform (for text and layers the centre, 0 to 1), scale 1 is normal size, rotation in degrees, opacity, blur and volume. ease shapes the way to the next key; "hold" jumps.', z.object({ id: z.string(), property: z.enum(KEY_PROPS), keys: z.array(z.object({ t: z.number().min(0), v: z.number(), ease: z.enum(EASES).optional() })).max(200) }), (t, i) => {
-    const it = item(t, i.id), video = (it.type === 'clip' || it.type === 'overlay') && it.x.kind === 'video';
+    const it = item(t, i.id); if (it.type === 'effect') return fail('Particles and light effects have no keyframes. Change their settings instead.');
+    if (i.property.startsWith('area') && !((it.type === 'clip' || it.type === 'overlay') && it.x.blur.where !== 'all')) fail('Only the shape of a blur can be moved like that. Set a blur inside or outside a shape first.');
+    const video = (it.type === 'clip' || it.type === 'overlay') && it.x.kind === 'video';
     if (it.type === 'audio' ? i.property !== 'volume' : i.property === 'volume' && !video) fail(`"${i.property}" cannot be animated on that item.`);
     const len = it.type === 'clip' ? clipDuration(it.x) : it.x.duration, [lo, hi] = KEY_RANGE[i.property];
     if (i.keys.some((k) => k.v < lo || k.v > hi)) fail(`${i.property} must stay between ${lo} and ${hi}.`);
@@ -273,14 +303,15 @@ export const OPS = {
     if (keys.length) it.x.keys[i.property] = keys; else delete it.x.keys[i.property];
     return keys.length ? `Set ${count(keys.length, 'keyframe')} for ${i.property}` : `Removed the ${i.property} keyframes`;
   }),
-  remove_unwanted: op('scene', 'Remove unnecessary footage from the current timeline without rebuilding it: black, blurry, shaky, too dark or overexposed shots, accidental footage, repeated shots and, if asked, long pauses in speech.', z.object({ weak: z.boolean().optional().describe('Remove weak and accidental shots. Default true'), repeats: z.boolean().optional().describe('Remove repeated shots. Default true'), pauses: z.boolean().optional().describe('Also cut silent pauses. Only for footage of someone speaking'), minPause: z.number().min(0.4).max(10).optional().describe('Shortest pause to cut, in seconds. Default 1') }), (t, i, ctx) => {
+  remove_unwanted: op('scene', 'Remove unnecessary footage from the current timeline without rebuilding it: black, blurry, shaky, too dark or overexposed shots, accidental footage, repeated shots and, if asked, long pauses in speech.', z.object({ weak: z.boolean().optional().describe('Remove weak and accidental shots. Default true'), repeats: z.boolean().optional().describe('Remove repeated shots. Default true'), pauses: z.boolean().optional().describe('Also cut silent pauses. Only for footage of someone speaking'), fillers: z.boolean().optional().describe('Also cut hesitation sounds such as "um" and "uh". Needs the speech transcript'), minPause: z.number().min(0.4).max(10).optional().describe('Shortest pause to cut, in seconds. Default 1') }), (t, i, ctx) => {
     const again = new Set(i.repeats === false ? [] : findRepeats(ctx.assets.filter((a) => t.clips.some((c) => c.assetId === a.id))).map((r) => `${r.assetId}/${r.scene}`)), min = i.minPause ?? 1, why: string[] = [];
-    const next: Clip[] = [];
+    const next: Clip[] = []; if (i.fillers && !ctx.assets.some((a) => a.transcript && t.clips.some((c) => c.assetId === a.id))) fail('The speech in this footage has not been written down yet, so hesitation sounds cannot be found. Transcribe it first.');
     for (const c of t.clips) {
-      const a = ctx.assets.find((x) => x.id === c.assetId); if (c.kind !== 'video' || !a?.analysis) { next.push(c); continue; }
+      const a = ctx.assets.find((x) => x.id === c.assetId); if (c.kind !== 'video' || held.has(c.id) || !a?.analysis) { next.push(c); continue; }
       const bad: [number, number, string][] = [];
       for (const s of a.analysis.scenes) { const f = i.weak === false ? '' : s.unwanted || s.flags.filter((x) => x !== 'static' && x !== 'too_short').join(' and '); if (f) bad.push([s.start, s.end, f]); else if (again.has(`${a.id}/${s.index}`)) bad.push([s.start, s.end, 'repeated']); }
       if (i.pauses) for (const [s, e] of a.analysis.silences) if (e - s >= min) bad.push([s + 0.15, e - 0.15, 'pause']);
+      if (i.fillers) for (const w of a.transcript?.segments.flatMap((s) => s.words) ?? []) if (FILLER.test(w.t.replace(/[^\p{L}]/gu, ''))) bad.push([w.s, w.e, `"${w.t.replace(/[^\p{L}]/gu, '').toLowerCase()}"`]);
       bad.sort((x, y) => x[0] - y[0]);
       const keep: [number, number][] = []; let at = c.start;
       for (const [s, e, f] of bad) { if (e <= at || s >= c.end) continue; if (s - at > 0.25) keep.push([at, s]); if (Math.min(e, c.end) - Math.max(s, at) > 0.05) why.push(`${n1(Math.min(e, c.end) - Math.max(s, at))}s ${f}`); at = Math.max(at, e); }
@@ -289,27 +320,27 @@ export const OPS = {
       const parts = c.reverse ? keep.reverse() : keep;
       parts.forEach(([s, e], k) => next.push({ ...structuredClone(c), id: k ? uid('clip') : c.id, start: s, end: e, keys: sliceKeys(c.keys, sourceToClipTime(c, c.reverse ? e : s), sourceToClipTime(c, c.reverse ? s : e)), ...(k ? { transition: { type: 'cut' as const, duration: 0 }, fadeIn: 0 } : {}), ...(k < parts.length - 1 ? { fadeOut: 0 } : {}) }));
     }
-    if (!why.length) return 'Found nothing to remove: no weak or repeated footage is in this edit';
+    if (!why.length) return 'Found nothing to remove: none of what was looked for is in this edit';
     if (!next.some((c) => c.kind !== 'card')) fail('Every shot in this edit is weak or repeated, so removing them would leave nothing.');
     t.clips = next; return `Removed ${why.length > 6 ? `${why.slice(0, 6).join(', ')} and ${why.length - 6} more` : why.join(', ')}`;
   }),
   remove_items: op('scene', 'Delete any mix of clips, layers, texts and audio items.', z.object({ ids: z.array(z.string()).min(1) }), (t, i) => {
     i.ids.forEach((id) => item(t, id)); const gone = new Set(i.ids), rest = <T extends { id: string }>(l: T[]) => l.filter((x) => !gone.has(x.id));
-    t.clips = rest(t.clips); t.overlays = rest(t.overlays); t.texts = rest(t.texts); t.audio = rest(t.audio); return `Removed ${count(i.ids.length)}`;
+    t.clips = rest(t.clips); t.overlays = rest(t.overlays); t.texts = rest(t.texts); t.audio = rest(t.audio); t.effects = rest(t.effects); return `Removed ${count(i.ids.length)}`;
   }),
   duplicate_items: op('scene', 'Repeat clips, layers, texts or audio items straight after themselves.', z.object({ ids: z.array(z.string()).min(1) }), (t, i) => {
-    for (const id of i.ids) { const it = item(t, id); if (it.type === 'clip') t.clips.splice(t.clips.indexOf(it.x) + 1, 0, { ...structuredClone(it.x), id: uid('clip') }); else if (it.type === 'overlay') t.overlays.push({ ...structuredClone(it.x), id: uid('ovl'), start: it.x.start + it.x.duration }); else if (it.type === 'text') t.texts.push({ ...structuredClone(it.x), id: uid('txt'), start: it.x.start + it.x.duration }); else t.audio.push({ ...structuredClone(it.x), id: uid('aud'), start: it.x.start + it.x.duration }); }
+    for (const id of i.ids) { const it = item(t, id); if (it.type === 'clip') t.clips.splice(t.clips.indexOf(it.x) + 1, 0, { ...structuredClone(it.x), id: uid('clip') }); else if (it.type === 'overlay') t.overlays.push({ ...structuredClone(it.x), id: uid('ovl'), start: it.x.start + it.x.duration }); else if (it.type === 'text') t.texts.push({ ...structuredClone(it.x), id: uid('txt'), start: it.x.start + it.x.duration }); else if (it.type === 'audio') t.audio.push({ ...structuredClone(it.x), id: uid('aud'), start: it.x.start + it.x.duration }); else t.effects.push({ ...structuredClone(it.x), id: uid('fx'), start: it.x.start + it.x.duration }); }
     return `Duplicated ${count(i.ids.length)}`;
   }),
-  paste_items: { ...op('scene', 'Paste copied items at a timeline time.', z.object({ at: sec('Timeline time'), clips: z.array(zClip).max(200).optional(), overlays: z.array(zOverlay).max(200).optional(), texts: z.array(zText).max(200).optional(), audio: z.array(zAudio).max(200).optional() }), (t, i, ctx) => {
-    const groups = [i.overlays ?? [], i.texts ?? [], i.audio ?? []], first = Math.min(...groups.flat().map((x) => x.start)); let n = 0;
+  paste_items: { ...op('scene', 'Paste copied items at a timeline time.', z.object({ at: sec('Timeline time'), clips: z.array(zClip).max(200).optional(), overlays: z.array(zOverlay).max(200).optional(), texts: z.array(zText).max(200).optional(), audio: z.array(zAudio).max(200).optional(), effects: z.array(zEffect).max(200).optional() }), (t, i, ctx) => {
+    const groups = [i.overlays ?? [], i.texts ?? [], i.audio ?? [], i.effects ?? []], first = Math.min(...groups.flat().map((x) => x.start)); let n = 0;
     for (const c of i.clips ?? []) for (const id of [c.assetId, c.background.imageAssetId, c.card?.logoAssetId]) if (id) asset(ctx, id);
     for (const x of [...(i.overlays ?? []), ...(i.audio ?? [])]) asset(ctx, x.assetId);
-    if (i.clips?.length) { const lay = layout(t), at = lay.clips.findIndex((p) => i.at < (p.from + p.frames / 2) / t.fps); t.clips.splice(at < 0 ? t.clips.length : at, 0, ...i.clips.map((c) => ({ ...c, id: uid('clip') }))); n += i.clips.length; }
+    if (i.clips?.length) { const lay = layout(t), at = lay.clips.findIndex((p) => i.at < (p.from + p.frames / 2) / t.fps); t.clips.splice(at < 0 ? t.clips.length : at, 0, ...i.clips.map((c) => ({ ...c, id: uid('clip'), locked: false }))); n += i.clips.length; }
     const place = <T extends { start: number; id: string; locked: boolean }>(l: T[], p: string) => l.map((x) => { n++; return { ...x, id: uid(p), start: i.at + x.start - first, locked: false }; });
     for (const o of place(i.overlays ?? [], 'ovl')) t.overlays.push({ ...o, track: freeTrack(t.overlays, o.start, o.duration, o.track) });
     for (const x of place(i.texts ?? [], 'txt')) t.texts.push({ ...x, track: freeTrack(t.texts, x.start, x.duration, x.track) });
-    t.audio.push(...place(i.audio ?? [], 'aud'));
+    t.audio.push(...place(i.audio ?? [], 'aud')); t.effects.push(...place(i.effects ?? [], 'fx'));
     if (!n) fail('There is nothing to paste.'); return `Pasted ${count(n)}`;
   }), ui: true },
   clip_to_layer: op('scene', 'Move a clip from the main track onto a layer above it, at the same time and full size. Resize it afterwards for picture-in-picture. The gap on the main track closes.', z.object({ clipId: z.string(), start: sec('Timeline start; default is where the clip is now').optional(), track: z.number().int().min(0).max(9).optional() }), (t, i) => {
@@ -339,9 +370,9 @@ export const OPS = {
   }),
   apply_style: op('scene', 'Apply a predefined editing style (grade, motion, transitions, slow motion, letterbox, text look) to the current shots without changing which shots are used.', z.object({ styleId: z.enum(STYLE_IDS) }), (t, i) => {
     const s = styleById(i.styleId)!;
-    styleClips(t, s); t.letterbox = s.letterbox; t.fadeIn = s.fade; t.fadeOut = s.fade; t.styleId = s.id; t.subtitles.style = s.subtitles;
-    for (const x of t.texts) Object.assign(x, s.text);
-    for (const c of t.clips) if (c.card) c.card.style = s.card;
+    styleClips(t, s, new Set(t.clips.filter((c) => !held.has(c.id)).map((c) => c.id))); t.letterbox = s.letterbox; t.fadeIn = s.fade; t.fadeOut = s.fade; t.styleId = s.id; t.subtitles.style = s.subtitles;
+    for (const x of t.texts) if (!x.locked && !held.has(x.id)) Object.assign(x, s.text);
+    for (const c of t.clips) if (c.card && !held.has(c.id)) c.card.style = s.card;
     return `Applied the ${s.name} style`;
   }),
   auto_edit: op('scene', 'Build a full first cut automatically: picks the strongest scenes from the footage, drops weak ones, arranges, trims to the target length and applies a style. If the timeline has music and the style is beat-matched, cuts land on beats.', z.object({ styleId: z.enum(STYLE_IDS), seconds: z.number().min(2).max(1800).describe('Target length') }), (t, i, ctx) => {
@@ -361,7 +392,7 @@ export const OPS = {
     }
     return `Built a ${n1(layout(t).duration)}s ${s.name} edit from ${t.clips.length} shots`;
   }),
-  fit_duration: op('scene', 'Trim or extend the current shots so the whole video lasts this long.', z.object({ seconds: z.number().min(1).max(3600) }), (t, i, ctx) => { fitDuration(t, i.seconds, ctx.assets); return `Video is now ${n1(layout(t).duration)}s`; }),
+  fit_duration: op('scene', 'Trim or extend the current shots so the whole video lasts this long.', z.object({ seconds: z.number().min(1).max(3600) }), (t, i, ctx) => { fitDuration(t, i.seconds, ctx.assets, held); return `Video is now ${n1(layout(t).duration)}s`; }),
   set_finish: op('scene', 'Cinema bars, overall fade in/out and master volume.', z.object({ letterbox: z.number().min(0).max(0.3).optional().describe('Bar height as a fraction of frame height; 0.11 looks cinematic, 0 removes them'), fadeIn: z.number().min(0).max(5).optional(), fadeOut: z.number().min(0).max(5).optional(), masterVolume: z.number().min(0).max(2).optional() }), (t, i) => { Object.assign(t, defined(i)); return 'Updated the finishing touches'; }),
 
   add_audio: op('audio', 'Put music, a voiceover, a sound effect or extracted sound on an audio track. Only library or uploaded audio can be used.', patch(zAudio.omit({ id: true, label: true, duration: true, keys: true })).extend({ assetId: z.string(), kind: z.enum(['music', 'voiceover', 'sfx', 'extracted']), duration: z.number().min(0.05).optional() }), (t, i, ctx) => {
@@ -418,8 +449,8 @@ export const OPS = {
     const get = (id: string | null) => ctx.assets.find((a) => a.id === id), gain = (id: string | null, target: number) => { const l = get(id)?.analysis?.loudness; return !l || l.silent ? null : Math.round(Math.min(2.5, Math.max(0.05, 10 ** ((target - l.integrated) / 20))) * 100) / 100; };
     const talks = (id: string | null) => { const a = get(id); return !!a && (a.analysis?.speech ? a.analysis.speech.length > 0 : !!a.transcript?.segments.length); }; let n = 0;
     const voice = t.clips.some((c) => c.kind === 'video' && c.volume > 0 && talks(c.assetId)) || t.audio.some((a) => a.kind === 'voiceover' || (a.kind === 'extracted' && talks(a.assetId)));
-    for (const c of t.clips) if (c.kind === 'video' && c.volume > 0) { const g = c.enhance ? 1 : gain(c.assetId, talks(c.assetId) ? -16 : -28); if (g !== null) { c.volume = g; n++; } }
-    for (const a of t.audio) { if (a.locked) continue; const g = a.enhance ? 1 : gain(a.assetId, a.kind === 'music' ? (voice ? -21 : -15) : a.kind === 'sfx' ? -18 : -16); if (g !== null) { a.volume = g; n++; if (a.kind === 'music') a.duck = voice || a.duck; } }
+    for (const c of t.clips) if (c.kind === 'video' && c.volume > 0 && !held.has(c.id)) { const g = c.enhance ? 1 : gain(c.assetId, talks(c.assetId) ? -16 : -28); if (g !== null) { c.volume = g; n++; } }
+    for (const a of t.audio) { if (a.locked || held.has(a.id)) continue; const g = a.enhance ? 1 : gain(a.assetId, a.kind === 'music' ? (voice ? -21 : -15) : a.kind === 'sfx' ? -18 : -16); if (g !== null) { a.volume = g; n++; if (a.kind === 'music') a.duck = voice || a.duck; } }
     if (!n) fail('There is no sound to balance.'); return `Balanced ${count(n, 'level')}${voice ? ', with music under the speech' : ''}`;
   }),
   attach_recording: { ...op('audio', 'Replace the sound of a clip with a separate recording that has been lined up with it.', z.object({ clipId: z.string(), assetId: z.string(), offset: z.number().describe('Time in the recording that matches the start of the footage') }), (t, i, ctx) => {
@@ -430,7 +461,7 @@ export const OPS = {
     t.audio.push(zAudio.parse({ id: uid('aud'), assetId: a.id, kind: 'voiceover', start: p.from / t.fps + late, offset: start, duration: length, volume: 1, label: a.name })); c.volume = 0;
     return `Synchronised "${a.name}" with the clip and muted the camera sound`;
   }), ui: true },
-  sync_to_beats: op('audio', 'Move the cuts onto the beats of the music. every 1 allows any beat, 2 every second beat, 4 only bars.', z.object({ audioId: z.string().optional(), every: z.number().int().min(1).max(8).optional() }), (t, i, ctx) => { const n = syncToBeats(t, ctx.assets, i.audioId, i.every); return `Moved ${n} cut${n === 1 ? '' : 's'} onto the beat`; }),
+  sync_to_beats: op('audio', 'Move the cuts onto the beats of the music. every 1 allows any beat, 2 every second beat, 4 only bars.', z.object({ audioId: z.string().optional(), every: z.number().int().min(1).max(8).optional() }), (t, i, ctx) => { const n = syncToBeats(t, ctx.assets, i.audioId, i.every, held); return `Moved ${n} cut${n === 1 ? '' : 's'} onto the beat`; }),
 
   add_text: op('text', 'Add a title or text overlay. x and y are the centre of the text, 0 to 1 across the frame. size is a fraction of the shorter side: 0.05 caption, 0.09 title, 0.16 huge. Keep it at least 0.1 from the edges.', patch(zTextIn).extend({ text: z.string().min(1).max(400), start: sec('Timeline start'), duration: z.number().min(0.1).describe('Seconds on screen') }), (t, i) => {
     const s = t.styleId ? styleById(t.styleId)?.text : undefined;
@@ -449,7 +480,7 @@ export const OPS = {
     if (i.position === 'start') {
       t.clips.unshift(c); if (t.clips[1]) t.clips[1].transition = { type: 'crossfade', duration: 0.6 };
       const by = layout(t).clips[1] ? layout(t).clips[1].from / t.fps : len;
-      for (const x of [...t.texts, ...t.overlays, ...t.audio.filter((a) => a.kind !== 'music'), ...t.subtitles.cues.filter((q) => !q.assetId)]) { x.start += by; if ('end' in x) x.end += by; }
+      for (const x of [...t.texts, ...t.overlays, ...t.effects, ...t.audio.filter((a) => a.kind !== 'music'), ...t.subtitles.cues.filter((q) => !q.assetId)]) { x.start += by; if ('end' in x) x.end += by; }
     } else { if (t.clips.length) c.transition = { type: 'dip_black', duration: 0.6 }; t.clips.push(c); }
     return `Added a ${title.trim() ? `"${title}" ` : ''}card at the ${i.position} as ${c.id}`;
   }),
@@ -464,10 +495,44 @@ export const OPS = {
   }),
   update_overlay: op('text', 'Move, resize, retime, animate or change the track, speed, sound, blend mode, cut-out or visibility of a layer.', patch(zOverlayIn.omit({ assetId: true })).extend({ id: z.string() }), (t, { id, ...p }) => { Object.assign(open(t.overlays, id, 'layer', p), defined(p)); return 'Updated overlay'; }),
   remove_overlay: op('text', 'Remove an overlay.', z.object({ id: z.string() }), (t, i) => { open(t.overlays, i.id, 'layer'); t.overlays = t.overlays.filter((x) => x.id !== i.id); return 'Removed overlay'; }),
-  set_subtitles: op('text', 'Turn subtitles on or off and set their look. Turning them on builds them from the speech transcript.', z.object({ enabled: z.boolean().optional(), style: z.enum(SUBTITLE_STYLES).optional(), font: z.enum(FONTS).optional(), size: z.number().min(0.01).max(0.2).optional(), color: z.string().optional(), accent: z.string().optional(), y: unit('Vertical position').optional(), uppercase: z.boolean().optional() }), (t, i, ctx) => {
-    Object.assign(t.subtitles, defined(i));
+  add_effect: op('text', 'Draw particles or light over the footage. Particles: dust, snow, rain, embers, sparks (a burst from x, y), confetti, bokeh. Light: light_leak, lens_flare (at x, y), light_sweep (a glint passing across, good for logo reveals), glow (soft light at x, y), flash (one quick flash). progress_bar fills across the frame at height y while it lasts. Use one only when it serves the mood; keep amount near 0.3 for a natural look.', patch(zEffect.omit({ id: true })).extend({ type: z.enum(EFFECTS), start: sec('Timeline start'), duration: z.number().min(0.1) }), (t, i) => {
+    const x = zEffect.parse({ id: uid('fx'), ...(i.type === 'sparks' ? { y: 0.6 } : i.type === 'lens_flare' ? { x: 0.75, y: 0.25 } : i.type === 'progress_bar' ? { y: 0.985 } : {}), ...defined(i) }); t.effects.push(x); return `Added ${x.type.replace('_', ' ')} as ${x.id}`;
+  }),
+  update_effect: op('text', 'Change the kind, timing, amount, size, speed, colour or place of a particle or light effect.', patch(zEffect.omit({ id: true })).extend({ id: z.string() }), (t, { id, ...p }) => { Object.assign(open(t.effects, id, 'effect', p), defined(p)); return 'Updated the effect'; }),
+  remove_effect: op('text', 'Remove a particle or light effect.', z.object({ id: z.string() }), (t, i) => { const x = open(t.effects, i.id, 'effect'); t.effects = t.effects.filter((y) => y !== x); return `Removed the ${x.type.replace('_', ' ')}`; }),
+  approve_shots: op('scene', 'Mark shots as approved, so that nothing can change them, or open them again. Approve when the user says they are happy with a part. Open a shot again only when the user asks for a change to it.', z.object({ clips: zSel, approved: z.boolean() }), (t, i) => {
+    const cs = i.clips === 'all' ? t.clips : i.clips.map((id) => find(t.clips, id, 'clip')); cs.forEach((c) => { c.locked = i.approved; }); return i.approved ? `Approved ${count(cs.length, 'shot')}` : `Opened ${count(cs.length, 'shot')} for changes`;
+  }),
+  follow_track: { ...op('scene', 'Apply a measured path of something in a shot.', z.object({ clipId: z.string(), use: z.enum(['blur', 'spotlight', 'attach', 'camera']), itemId: z.string().optional(), points: z.array(z.object({ t: z.number(), x: z.number(), y: z.number(), w: z.number(), h: z.number() })).min(2).max(6000), offsetX: z.number().min(-1).max(1).optional(), offsetY: z.number().min(-1).max(1).optional(), grow: z.boolean().optional(), amount: z.number().min(0).max(1).optional(), zoom: z.number().min(1).max(4).optional() }), (t, i, ctx) => {
+    const p = layout(t).clips.find((x) => x.clip.id === i.clipId) ?? fail('No such clip.'), c = open(t.clips, i.clipId, 'clip', i.use === 'attach' ? { locked: false } : {}), a = asset(ctx, c.assetId ?? fail('Only footage can be followed.'), 'video'), secs = p.frames / t.fps, size = { width: a.width, height: a.height };
+    const inside = i.points.filter((q) => q.t >= c.start - 0.02 && q.t <= c.end + 0.02).map((q) => ({ ...q, at: Math.min(secs, sourceToClipTime(c, q.t)) })).sort((x, y) => x.at - y.at).filter((q, k, l) => !k || q.at - l[k - 1].at > 0.004);
+    if (inside.length < 2) fail('It could not be followed in the part of the shot that is used.');
+    if (i.use === 'blur' || i.use === 'spotlight') {
+      const m = inside.map((q) => ({ at: q.at, ...pictureToFrame(c, size, t, 0, secs, q.x, q.y), w: q.w, h: q.h })), pad = i.use === 'blur' ? 1.35 : 1.7, w = m[0].w * m[0].scale.x * pad, h = m[0].h * m[0].scale.y * pad, w0 = m[0].w || 0.01;
+      c.blur = { amount: i.amount ?? (i.use === 'blur' ? 0.75 : 0.35), where: i.use === 'blur' ? 'inside' : 'outside', shape: 'ellipse', x: m[0].fitted.x, y: m[0].fitted.y, w: Math.min(3, Math.max(0.02, w)), h: Math.min(3, Math.max(0.02, h)), feather: i.use === 'blur' ? 0.15 : 0.5 };
+      c.keys.areaX = thin(m.map((q) => ({ t: q.at, v: Math.min(2, Math.max(-1, q.fitted.x)) })), 0.002); c.keys.areaY = thin(m.map((q) => ({ t: q.at, v: Math.min(2, Math.max(-1, q.fitted.y)) })), 0.002); c.keys.areaSize = thin(m.map((q) => ({ t: q.at, v: Math.min(10, Math.max(0.05, q.w / w0)) })), 0.02);
+      return i.use === 'blur' ? 'The blur now follows it' : 'The focus now follows it';
+    }
+    if (i.use === 'camera') {
+      const z = i.zoom ?? 1.3, lim = (z - 1) / 2; c.motion = { type: 'none', amount: 0 }; c.scale = z; delete c.keys.scale;
+      const m = inside.map((q) => ({ at: q.at, ...pictureToFrame({ ...c, x: 0, y: 0, keys: {}, shake: { amount: 0, speed: 1 }, scale: 1, rotation: 0 }, size, t, 0, secs, q.x, q.y).fitted }));
+      const calm = (k: 'x' | 'y') => m.map((q) => { let s = 0, n = 0; for (const o of m) { const d = o.at - q.at; if (Math.abs(d) < 1.2) { const g = Math.exp(-((d / 0.45) ** 2)); s += (o[k] - 0.5) * g; n += g; } } return { t: q.at, v: Math.min(lim, Math.max(-lim, -(s / n) * z)) }; });
+      c.keys.x = thin(calm('x'), 0.002); c.keys.y = thin(calm('y'), 0.002); return 'The camera now follows it';
+    }
+    const it = item(t, i.itemId ?? fail('Say which text or layer should follow it.')); if (it.type !== 'text' && it.type !== 'overlay') return fail('Only texts and layers can follow something.');
+    const x = it.x, from = p.from / t.fps, pts = inside.map((q) => ({ at: from + q.at - x.start, w: q.w, ...pictureToFrame(c, size, t, q.at, secs, q.x, q.y) })).filter((q) => q.at >= -0.05 && q.at <= x.duration + 0.05);
+    if (pts.length < 2) fail('That item is not on screen at the same time as the shot. Move it first.');
+    const put = (v: number) => Math.min(3, Math.max(-2, v)), w0 = pts[0].w * pts[0].zoom || 0.01;
+    x.keys.x = thin(pts.map((q) => ({ t: Math.max(0, q.at), v: put(q.frame.x + (i.offsetX ?? 0)) })), 0.0015); x.keys.y = thin(pts.map((q) => ({ t: Math.max(0, q.at), v: put(q.frame.y + (i.offsetY ?? 0)) })), 0.0015);
+    if (i.grow) x.keys.scale = thin(pts.map((q) => ({ t: Math.max(0, q.at), v: Math.min(4, Math.max(0.25, (q.w * q.zoom) / w0)) })), 0.02);
+    return `${it.type === 'text' ? `"${it.x.text}"` : 'The layer'} now follows it`;
+  }), ui: true },
+  set_subtitles: op('text', 'Turn subtitles on or off and set their look. Turning them on builds them from the speech transcript.', z.object({ enabled: z.boolean().optional(), style: z.enum(SUBTITLE_STYLES).optional(), font: z.enum(FONTS).optional(), size: z.number().min(0.01).max(0.2).optional(), color: z.string().optional(), accent: z.string().optional(), y: unit('Vertical position').optional(), uppercase: z.boolean().optional(), maxWords: z.number().int().min(1).max(14).optional().describe('Longest line in words. 1 to 3 suits fast social videos, 5 to 7 suits calm ones. Lines are broken again when it changes') }), (t, i, ctx) => {
+    const was = t.subtitles.maxWords; Object.assign(t.subtitles, defined(i)); if (i.maxWords && i.maxWords !== was) recut(t);
     if (i.enabled) {
       if (!t.subtitles.cues.length && !buildCues(t, ctx)) fail('No speech has been transcribed in this footage, so there is nothing to subtitle. Transcribe the footage first, or it has no speech.');
+      // Apps cover the bottom of vertical videos with their own text, so captions start higher there.
+      if (i.y === undefined && t.height / t.width > 1.5 && t.subtitles.y > 0.78) t.subtitles.y = 0.74;
       const shown = placeCues(t).length;
       return shown ? `Subtitles on, ${shown} lines in this edit` : 'Subtitles on, but no lines show: the shots with speech are muted or were cut. Raise the clip volume with set_clip_audio or bring those shots back';
     }
@@ -493,6 +558,19 @@ export const OPS = {
 export type OpName = keyof typeof OPS;
 export type OpCall = { [K in OpName]: { op: K; input: z.input<(typeof OPS)[K]['schema']> } }[OpName];
 
+/** Approved shots and protected items must come out as they went in. They may only move in time when something before them changes. */
+function unchanged(was: Timeline, now: Timeline, kept: ReadonlySet<string>, protect?: ReadonlySet<string>) {
+  if (!kept.size) return;
+  const end = layout(now).duration, say = (id: string, name: string) => fail(protect?.has(id) ? `That would change "${name}" (${id}), which is outside the part this request is about. Leave it as it is.` : `"${name}" is an approved shot, and that would change it. Open it for changes first.`);
+  for (const id of kept) {
+    const a = itemById(was, id), b = itemById(now, id); if (!a) continue; const name = a.type === 'clip' ? a.x.label || 'a shot' : a.type === 'text' ? a.x.text : a.type === 'effect' ? a.x.type.replace('_', ' ') : a.type;
+    // Something that starts after the new end of the video has nowhere left to be.
+    if (!b) { if (a.type !== 'clip' && a.x.start >= end - 0.05) continue; say(id, name); continue; }
+    const bare = (i: Item) => { const { transition: _t, start, duration, locked: _l, track: _k, ...rest } = i.x as any; return JSON.stringify([rest, i.type === 'clip' ? start : 0, i.type !== 'clip' && b.type !== 'clip' && b.x.start + b.x.duration < end - 0.02 ? duration : 0]); };
+    if (bare(a) !== bare(b)) say(id, name);
+  }
+}
+
 /** Validate and apply one operation. Returns a new timeline; the input is never changed. */
 export function applyOp(t: Timeline, name: string, input: unknown, ctx: OpContext): { timeline: Timeline; message: string } {
   const def = (OPS as Record<string, Op<any>>)[name];
@@ -500,10 +578,11 @@ export function applyOp(t: Timeline, name: string, input: unknown, ctx: OpContex
   if (!def) throw new OpError(`Unknown operation "${name}".`);
   const parsed = def.schema.safeParse(input);
   if (!parsed.success) throw new OpError(`Invalid ${name}: ${parsed.error.issues.map((i: z.core.$ZodIssue) => `${i.path.join('.') || 'input'} ${i.message}`).join('; ')}`);
-  const next = structuredClone(t);
-  let message: string;
-  try { message = def.apply(next, parsed.data, ctx); } catch (e) { throw e instanceof OpError ? e : new OpError((e as Error).message); }
+  const next = structuredClone(t), kept = new Set([...t.clips.filter((c) => c.locked).map((c) => c.id), ...(ctx.protect ?? [])]);
+  let message: string; held = kept;
+  try { message = def.apply(next, parsed.data, ctx); } catch (e) { throw e instanceof OpError ? e : new OpError((e as Error).message); } finally { held = new Set(); }
   tidy(next, ctx);
+  if (name !== 'approve_shots') unchanged(t, next, kept, ctx.protect);
   const checked = zTimeline.safeParse(next);
   if (!checked.success) throw new OpError(`That change is out of range: ${checked.error.issues.map((i) => `${i.path.join('.')} ${i.message}`).join('; ')}`);
   return { timeline: checked.data, message };

@@ -1,11 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { type ExportSettings, type RenderJob, isAudioOnly, layout, zTimeline } from '@ave/shared';
-import { checkQuality, extension, ffmpeg, renderTimeline } from '@ave/video-engine';
+import { type Usage, aiConfigured, lookAtExport } from '@ave/agents';
+import { type ExportSettings, type QualityCheck, type RenderJob, isAudioOnly, layout, zTimeline } from '@ave/shared';
+import { checkQuality, extension, ffmpeg, grabFrame, renderTimeline } from '@ave/video-engine';
 import type { Types } from 'mongoose';
 import { HttpError, missing } from '../http';
-import { AssetModel, type Doc, Job, type JobDoc } from '../models';
-import { assetDir, originalPath, toAsset } from './assets';
+import { AssetModel, type Doc, Job, type JobDoc, User } from '../models';
+import { assetDir, originalPath, recordUsage, toAsset } from './assets';
 import { send } from './events';
 import { current, ownProject } from './projects';
 import { Queue } from './queue';
@@ -42,7 +43,9 @@ function enqueue(jobId: string) {
         original: (id) => { const f = files.get(id); if (!f) throw Object.assign(new Error('A media file used in this edit has been deleted. Remove it from the timeline and export again.'), { name: 'MediaError' }); return f; }, proxy: (id) => small.get(id) ?? files.get(id)!,
         onProgress: (f, stage) => { if (Date.now() - last > 300 || stage !== j.stage) { last = Date.now(); j.progress = f * 0.95; j.stage = stage; tell(j); } } });
       j.status = 'checking'; j.stage = 'Checking quality'; j.progress = 0.96; tell(j);
-      j.report = await checkQuality(out, r, signal); j.duration = r.duration; j.size = (await fs.stat(out)).size;
+      const owner = await User.findById(j.userId), used = docs.map(toAsset); j.report = await checkQuality(out, { ...r, assets: used, logoId: owner?.brand.logoAssetId }, signal);
+      if (!isAudioOnly(j.settings) && j.settings.quality !== 'draft' && aiConfigured() && owner?.settings?.checkExports !== false) { j.stage = 'Looking at the finished video'; j.progress = 0.98; tell(j); j.report.checks.push(...(await look(out, j, r.duration, owner?.brand.name ?? '', signal))); }
+      j.duration = r.duration; j.size = (await fs.stat(out)).size;
       await ffmpeg([...(isAudioOnly(j.settings) ? ['-i', out, '-filter_complex', '[0:a:0]aformat=channel_layouts=mono,showwavespic=s=480x270:colors=0xe5484d', '-frames:v', '1'] : ['-ss', String(r.duration * 0.35), '-i', out, '-frames:v', '1', '-vf', 'scale=480:480:force_original_aspect_ratio=decrease']), path.join(path.dirname(out), 'thumb.jpg')], { signal });
       j.cloud = await backUp(jobKey(j)).catch((e) => { console.error('[cloud]', e); return false; });
       j.status = 'done'; j.stage = 'Finished'; j.progress = 1; j.finishedAt = new Date();
@@ -54,6 +57,15 @@ function enqueue(jobId: string) {
     }
     live.delete(jobId); if (await Job.exists({ _id: j._id })) { await j.save(); tell(j); }
   });
+}
+/** Watch the finished file the way an editor does before sending it. A problem with the AI service never spoils the export. */
+async function look(file: string, j: J, seconds: number, brand: string, signal: AbortSignal): Promise<QualityCheck[]> {
+  const t = j.timeline, usage: Usage[] = [], key = [...t.texts.filter((x) => !x.hidden).map((x) => x.start + x.duration * 0.6), ...layout(t).clips.map((c) => (c.from + c.frames * 0.6) / t.fps), seconds - 0.2].filter((s) => s >= 0 && s < seconds).sort((a, b) => a - b), times = [...new Set(key.map((s) => Math.round(s * 10) / 10))], step = Math.max(1, times.length / 14);
+  try {
+    const frames: { label: string; jpg: Buffer }[] = []; for (let i = 0; Math.floor(i) < times.length; i += step) { const s = times[Math.floor(i)]; frames.push({ label: `${s.toFixed(1)}s`, jpg: await grabFrame(file, s, { size: 768, signal }) }); }
+    return await lookAtExport(frames, t, brand, { signal, onUsage: (u) => usage.push(u) });
+  } catch (e) { if ((e as Error).name === 'CancelledError' || signal.aborted) throw Object.assign(new Error('Cancelled'), { name: 'CancelledError' }); console.error('[look]', (e as any).detail || e); return [{ name: 'Spelling and picture', status: 'warn', detail: `Not checked by the AI this time. ${(e as Error).name === 'AIError' ? (e as Error).message : ''}`.trim() }]; }
+  finally { await recordUsage(j.userId, usage); }
 }
 export async function ownJob(userId: unknown, jobId: string) { const j = await Job.findOne({ _id: jobId, userId: userId as Types.ObjectId }); if (!j) throw missing('The export'); return j; }
 export async function cancelJob(userId: unknown, jobId: string) { const j = await ownJob(userId, jobId); if (queue.cancel(jobId) === 'waiting') { j.status = 'cancelled'; j.stage = 'Cancelled'; await j.save(); tell(j); } return toJob(j); }

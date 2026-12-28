@@ -15,6 +15,7 @@ import { lookLater, onAssetReady, startAssets } from './services/assets';
 import { greet, recoverChats } from './services/chat';
 import { attachSockets } from './services/events';
 import { recoverJobs } from './services/jobs';
+import { studyLater } from './services/references';
 import { footageReady } from './services/projects';
 import { prunePrepared } from './services/prepared';
 import { local } from './services/storage';
@@ -50,7 +51,7 @@ try { await mongoose.connect(config.mongo, { serverSelectionTimeoutMS: config.ho
 catch (e) { console.error(`\nMongoDB could not be reached at ${config.mongo.replace(/\/\/.*@/, '//')}.\nStart the MongoDB service, or set MONGODB_URI in the .env file.\n${(e as Error).message}\n`); process.exit(1); }
 await fs.mkdir(config.storage, { recursive: true }); await fs.rm(local('tmp/render'), { recursive: true, force: true });
 const missingTools = Object.entries(engineStatus()).filter(([, ok]) => !ok).map(([k]) => k); if (missingTools.length) console.warn(`Not installed: ${missingTools.join(', ')}. Run "npm run setup".`);
-onAssetReady(async (a) => { await footageReady(a); await lookLater(a, () => greet(a)); }); await prunePrepared(); await recoverChats(); await sweep(); await startAssets(); await recoverJobs();
+onAssetReady(async (a) => { await footageReady(a); await studyLater(a); await lookLater(a, () => greet(a)); }); await prunePrepared(); await recoverChats(); await sweep(); await startAssets(); await recoverJobs();
 
 const server = http.createServer(app); server.requestTimeout = 0; server.keepAliveTimeout = 75_000; attachSockets(server);
 server.on('error', (e: NodeJS.ErrnoException) => { console.error(e.code === 'EADDRINUSE' ? `Port ${config.port} is already in use. Close the other program or change PORT in the .env file.` : e); process.exit(1); });

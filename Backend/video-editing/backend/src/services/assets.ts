@@ -18,11 +18,14 @@ export const assetDir = (a: { userId: unknown; _id: unknown; slug?: string }) =>
 export function toAsset(a: A | (AssetDoc & { _id: unknown })): Asset {
   const o = ('toObject' in a ? (a as A).toObject() : a) as AssetDoc & { _id: unknown }, base = `/media/assets/${o._id}`;
   const analysis = o.analysis && { ...o.analysis, sprite: o.analysis.sprite && { ...o.analysis.sprite, url: `${base}/sprite.jpg` }, scenes: o.analysis.scenes.map((s) => ({ ...s, thumb: s.thumb ? `${base}/scenes/${s.thumb}` : '' })) };
-  return { id: String(o._id), name: o.name, kind: o.kind, role: o.role, status: o.status, error: o.error, stage: o.stage, progress: o.progress, duration: o.duration, width: o.width, height: o.height, fps: o.fps, hasAudio: !!o.hasAudio, codec: o.codec, size: o.size, analysis, transcript: o.transcript, described: o.described, tags: o.tags, license: o.license, builtin: o.builtin, projectId: o.projectId ? String(o.projectId) : null, createdAt: o.createdAt?.toISOString() ?? '',
+  return { id: String(o._id), name: o.name, kind: o.kind, role: o.role, status: o.status, error: o.error, stage: o.stage, progress: o.progress, duration: o.duration, width: o.width, height: o.height, fps: o.fps, hasAudio: !!o.hasAudio, codec: o.codec, size: o.size, analysis, transcript: o.transcript, described: o.described, guideId: o.guideId ?? null, tags: o.tags, license: o.license, builtin: o.builtin, projectId: o.projectId ? String(o.projectId) : null, createdAt: o.createdAt?.toISOString() ?? '',
     url: `${base}/original`, proxyUrl: `${base}/proxy.${o.kind === 'video' ? 'mp4' : o.kind === 'audio' ? 'm4a' : 'png'}`, thumbUrl: `${base}/thumb.${o.kind === 'video' ? 'jpg' : 'png'}` };
 }
 export const originalPath = (a: { key: string; slug?: string; ext: string }) => (a.slug ? Promise.resolve(path.join(config.library, `${a.slug}.${a.ext}`)) : ensureLocal(a.key));
 const tell = (a: A) => { if (a.userId) send(a.userId, { type: 'asset', asset: toAsset(a), projectId: a.projectId ? String(a.projectId) : null }); };
+
+/** Show what is being done with a file. An empty stage means nothing. */
+export const showStage = (a: A, stage: string, progress: number) => { a.stage = stage; a.progress = progress; tell(a); };
 
 let whenReady: (a: A) => Promise<void> = async () => {};
 export const onAssetReady = (fn: typeof whenReady) => { whenReady = fn; };
@@ -34,10 +37,11 @@ export function process(assetId: string, later = false) {
       a.attempts++; a.status = 'processing'; a.error = undefined; a.stage = 'Reading the file'; a.progress = 0; await a.save(); tell(a);
       const file = await originalPath(a), info = await probe(file);
       if (info.kind !== a.kind && !(info.kind === 'audio' && a.kind === 'video')) throw Object.assign(new Error(`This file contains ${info.kind === 'image' ? 'a picture' : info.kind}, which does not match its name.`), { name: 'MediaError' });
+      if (a.role === 'reference' && info.kind !== 'video') throw Object.assign(new Error('This file has no picture, so it cannot be used as a reference video.'), { name: 'MediaError' });
       if (info.kind === 'audio' && a.kind === 'video') { a.kind = 'audio'; if (a.role === 'footage') a.role = 'voiceover'; }
       Object.assign(a, { width: info.width, height: info.height, fps: info.fps, hasAudio: info.hasAudio, codec: info.codec, size: info.size, duration: info.duration });
       let last = 0;
-      const r = await ingest(file, local(assetDir(a)), info, a.role === 'music', (stage, p) => { if (stage !== a.stage || Date.now() - last > 400) { last = Date.now(); a.stage = stage; a.progress = p; tell(a); } }, signal);
+      const r = await ingest(file, local(assetDir(a)), info, a.role === 'reference' ? 'both' : a.role === 'music', (stage, p) => { if (stage !== a.stage || Date.now() - last > 400) { last = Date.now(); a.stage = stage; a.progress = p; tell(a); } }, signal);
       if (!(await AssetModel.exists({ _id: a._id }))) return;
       a.analysis = r.analysis; a.duration = r.duration; a.status = 'ready'; a.stage = ''; a.progress = 1; a.markModified('analysis'); await a.save();
       if (cloudEnabled && !a.slug) a.cloud = await backUp(a.key).catch((e) => { console.error('[cloud]', e); return false; });

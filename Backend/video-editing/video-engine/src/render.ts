@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {
-  type Asset, type Clip, type ExportSettings, type Matrix, type Overlay, type PlacedClip, type Timeline, blurSigma, chromaKey, clipDuration, clipPose, cropPosition, hexRgb, isAudioOnly, isIdentity,
+  type Asset, type Clip, type ExportSettings, type Matrix, type Overlay, type PlacedClip, type Timeline, blurArea, blurSigma, hasKeys, chromaKey, clipDuration, clipPose, cropPosition, hexRgb, isAudioOnly, isIdentity,
   layerBox, layerOrder, layerPose, layout, mul, needsCutout, prepKey, resolveGrade, sourceOf, speedSteps, transitionAt, videoPrep, zTimeline,
 } from '@ave/shared';
 import { type ComposeLayer, type FramePose, MEZZ, type Source, TO_RGB, TO_VIDEO, compose } from './compose';
@@ -66,6 +66,8 @@ const frameSource = (p: Awaited<ReturnType<typeof footage>>, w: number, h: numbe
   cmd: [...p.inputs, '-filter_complex', `${p.chain.join(';')};[f]${p.alpha ? 'scale=in_color_matrix=bt709:in_range=tv:flags=bicubic+accurate_rnd+full_chroma_int,format=bgra' : `format=yuv444p,${TO_RGB}`}[o]`, '-map', '[o]', ...(still ? ['-frames:v', '1'] : ['-frames:v', String(frames)])], w, h, alpha: p.alpha, still,
 });
 
+/** Where a blur shape that follows something is in this frame. */
+const area = (x: Clip | Overlay, q: { blur: number }, time: number): Pick<FramePose, 'a'> => { if (q.blur <= 0 || x.blur.where === 'all' || !hasKeys(x.keys, 'areaX', 'areaY', 'areaSize')) return {}; const b = blurArea(x, time); return { a: [b.x, b.y, b.w, b.h] }; };
 /** Effects that clips and layers share, in the order the preview applies them. */
 function effects(x: Clip | Overlay, w: number, h: number, keyed: boolean): Partial<ComposeLayer> {
   const g = resolveGrade(x.grade), out: Partial<ComposeLayer> = {};
@@ -98,7 +100,7 @@ async function renderClip(p: PlacedClip, overlapOut: number, r: RenderInput, t: 
     const logo = clip.card?.logoAssetId, file = `${tag}.card.mp4`;
     await renderCard(clip, frames, t, logo && r.assets.some((x) => x.id === logo) ? await imageData(r.original(logo)) : undefined, file, signal, (f) => progress(f * 0.75));
     src = { inputs: ['-i', file], chain: [`[0:v]setpts=PTS-STARTPTS,fps=${n(fps)},scale=${w}:${h},setsar=1[f]`], alpha: false };
-  } else src = await footage(clip, a!, w, h, frames, { mode: clip.fit, focusX: clip.focusX, focusY: clip.focusY }, r, fps, tag, (f) => progress(f * 0.5));
+  } else src = await footage(clip, a!, w, h, frames, { mode: keyed && clip.fit === 'blur' ? 'contain' : clip.fit, focusX: clip.focusX, focusY: clip.focusY }, r, fps, tag, (f) => progress(f * 0.5));
   const base = card ? 0.75 : videoPrep(clip, a!) ? 0.5 : 0;
 
   // Exactly `frames` frames, whatever rounding the source brings, cut into head, body and tail.
@@ -112,12 +114,13 @@ async function renderClip(p: PlacedClip, overlapOut: number, r: RenderInput, t: 
     return pieces;
   }
   const inv: Matrix = [W / w, 0, 0, H / h, 0, 0], still = clip.kind === 'image', bg = clip.background;
-  const poses: FramePose[] = raw.map((q) => ({ m: mul(mul(q.matrix, q.motion), inv), o: q.opacity, s: blurSigma(q.blur, w, h), v: isIdentity(q.matrix) ? null : q.matrix }));
-  let fill: ComposeLayer['fill'];
+  const poses: FramePose[] = raw.map((q, j) => ({ m: mul(mul(q.matrix, q.motion), inv), o: q.opacity, s: blurSigma(q.blur, w, h), v: isIdentity(q.matrix) ? null : q.matrix, ...area(clip, q, j / fps) }));
+  let fill: ComposeLayer['fill'], hold: ComposeLayer['hold'];
+  if (keyed && a && clip.fit !== 'cover') { const s = Math.min(w / a.width, h / a.height), x = (w - a.width * s) / 2, y = (h - a.height * s) / 2; if (x > 0.5 || y > 0.5) hold = [x > 0.5 ? Math.ceil(x) + 1 : 0, y > 0.5 ? Math.ceil(y) + 1 : 0, x > 0.5 ? Math.floor(w - x) - 1 : w, y > 0.5 ? Math.floor(h - y) - 1 : h]; }
   if (keyed && bg.mode === 'blur') fill = { sigma: Math.min(w, h) * 0.02 };
   else if (keyed && bg.mode === 'color') fill = { color: hexRgb(bg.color).map((v) => Math.round(v * 255)) as [number, number, number] };
   else if (keyed && bg.mode === 'image' && bg.imageAssetId && r.assets.some((x) => x.id === bg.imageAssetId)) fill = { cmd: ['-i', r.original(bg.imageAssetId), '-vf', `${ON_BLACK}scale=${w}:${h}:force_original_aspect_ratio=increase:flags=bicubic,crop=${w}:${h},format=bgr24`, '-frames:v', '1'], w, h, still: true };
-  await compose({ w: W, h: H, fps, frames, layers: [{ ...frameSource(src, w, h, frames, still), from: 0, frames, poses, fill, ...effects(clip, W, H, false) }],
+  await compose({ w: W, h: H, fps, frames, layers: [{ ...frameSource(src, w, h, frames, still), from: 0, frames, poses, fill, hold, ...effects(clip, W, H, false) }],
     out: ['-filter_complex', `[0:v]${TO_VIDEO},${cut}`, ...maps] }, `${tag}.json`, { signal, onProgress: show });
   return pieces;
 }
@@ -142,7 +145,7 @@ async function overlayLayer(o: Overlay, i: number, total: number, r: RenderInput
   const native = Math.max(a.width / box.w, a.height / box.h), k = Math.min(Math.max(Math.min(1, big), Math.min(native, big)), 4096 / Math.max(box.w, box.h)), w = even(box.w * k), h = even(box.h * k), still = o.kind === 'image';
   const src = await footage(o, a, w, h, frames, { mode: o.height === null ? 'stretch' : 'cover', focusX: o.focusX, focusY: o.focusY }, r, fps, path.join(r.workDir, `layer_${i}`), () => {});
   const inv: Matrix = [box.w / w, 0, 0, box.h / h, 0, 0];
-  const poses: FramePose[] = raw.map((q) => ({ m: mul(q.matrix, inv), o: q.opacity, s: blurSigma(q.blur, w, h), v: q.matrix, r: q.reveal < 1 ? ['wipe', q.reveal] : undefined }));
+  const poses: FramePose[] = raw.map((q, j) => ({ ...area(o, q, j / fps), m: mul(q.matrix, inv), o: q.opacity, s: blurSigma(q.blur, w, h), v: q.matrix, r: q.reveal < 1 ? ['wipe', q.reveal] : undefined }));
   return { ...frameSource(src, w, h, frames, still), from, frames, poses, blend: o.blend, ...effects(o, box.w, box.h, still || o.chroma.enabled || o.cutout) };
 }
 

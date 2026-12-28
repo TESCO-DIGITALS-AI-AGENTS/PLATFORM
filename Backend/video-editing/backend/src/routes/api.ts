@@ -1,17 +1,18 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { aiConfigured, models } from '@ave/agents';
-import { type EditPlan, CARD_STYLES, STYLES, FONTS, FORMATS, STYLE_IDS, TEMPLATES, layout } from '@ave/shared';
-import { engineStatus, extractAudio, matchSound } from '@ave/video-engine';
+import { type EditPlan, CARD_STYLES, clipTimeToSource, cutListCsv, edl, editGuide, srt, zBrief, zStyleGuide, STYLES, FONTS, FORMATS, STYLE_IDS, TEMPLATES, layout } from '@ave/shared';
+import { engineStatus, extractAudio, matchSound, trackObject } from '@ave/video-engine';
 import { Router } from 'express';
 import { z } from 'zod';
 import { auth, bad, HttpError, body, id, missing, route } from '../http';
-import { AssetModel, Chat, Job, Project, Revision } from '../models';
+import { AssetModel, Chat, Job, Project, Revision, User } from '../models';
 import { assetDir, deleteAsset, describeAsset, originalPath, process as ingestAsset, toAsset, transcribeAsset } from '../services/assets';
-import { ask, decide, decidePlan, stopChat, toChat } from '../services/chat';
+import { answerQuestions, ask, chooseDirection, decide, decidePlan, stopChat, toChat } from '../services/chat';
 import { cancelJob, deleteJob, retryJob, startExport, toJob } from '../services/jobs';
 import { applyOps, createProject, current, locked, mediaFor, ownProject, runRecipe, step } from '../services/projects';
 import { cancelPrepared, prepare, retryPrepared } from '../services/prepared';
+import { briefOf, deleteGuide, guidesOf, learn, proxyPath, studyAsset, tellProject } from '../services/references';
 import { cloudCheck, cloudEnabled, folderSize, freeSpace, local } from '../services/storage';
 import { abandon, append, begin } from '../services/uploads';
 import { publicUser } from './auth';
@@ -45,7 +46,7 @@ api.post('/projects', route(async (req) => {
 api.get('/projects/:id', route(async (req) => {
   const p = await ownProject(req.user._id, id(req.params.id, 'The project')), last = await Revision.findOne({ projectId: p._id }).sort({ index: -1 }).select('index');
   const timeline = await current(p), assets = await mediaFor(p);
-  return { id: String(p._id), name: p.name, recipe: p.recipe, prepared: await prepare(req.user._id, timeline, assets), revision: p.head, canUndo: p.head > 0, canRedo: last!.index > p.head, timeline, assets, chat: (await Chat.find({ projectId: p._id }).sort({ createdAt: -1 }).limit(100)).reverse().map(toChat) };
+  return { id: String(p._id), name: p.name, recipe: p.recipe, brief: briefOf(p), guideId: p.guideId ?? null, guides: await guidesOf(req.user._id), prepared: await prepare(req.user._id, timeline, assets), revision: p.head, canUndo: p.head > 0, canRedo: last!.index > p.head, timeline, assets, chat: (await Chat.find({ projectId: p._id }).sort({ createdAt: -1 }).limit(100)).reverse().map(toChat) };
 }));
 api.patch('/projects/:id', route(async (req) => { const p = await ownProject(req.user._id, id(req.params.id)); p.name = body(z.object({ name: z.string().trim().min(1).max(120) }), req.body).name; await p.save(); return { name: p.name }; }));
 /** Removes the project and its uploads. Finished exports stay in Export History. */
@@ -70,17 +71,46 @@ api.post('/projects/:id/sync-audio', route(async (req) => {
   return applyOps(req.user._id, String(p._id), [{ op: 'attach_recording', input: { ...b, offset: await matchSound(await originalPath(v), await originalPath(r), local('tmp/sync')) } }]);
 }));
 
+/** What the video is for, and the style it follows. */
+api.put('/projects/:id/brief', route(async (req) => {
+  const p = await ownProject(req.user._id, id(req.params.id)), b = body(z.object({ brief: zBrief.partial().optional(), guideId: z.string().nullable().optional() }), req.body);
+  if (b.guideId !== undefined) { if (b.guideId && !(await guidesOf(req.user._id)).some((g) => g.id === b.guideId)) throw missing('That style guide'); await Project.updateOne({ _id: p._id }, { guideId: b.guideId }); await tellProject(p._id); }
+  const said = Object.keys((req.body?.brief ?? {}) as object); if (b.brief) await learn(p._id, Object.fromEntries(Object.entries(b.brief).filter(([k]) => said.includes(k)))); return { ok: true };
+}));
+/** Follow something the user pointed at in the picture. */
+api.post('/projects/:id/track', route(async (req) => {
+  const part = z.number().min(0).max(1), b = body(z.object({ clipId: z.string(), at: z.number().min(0), box: z.object({ x: part, y: part, w: z.number().min(0.01).max(1), h: z.number().min(0.01).max(1) }), use: z.enum(['blur', 'spotlight', 'attach', 'camera']), itemId: z.string().optional(), offsetX: z.number().min(-1).max(1).optional(), offsetY: z.number().min(-1).max(1).optional(), grow: z.boolean().optional(), amount: part.optional(), zoom: z.number().min(1).max(4).optional() }), req.body);
+  const p = await ownProject(req.user._id, id(req.params.id)), t = await current(p), placed = layout(t).clips.find((x) => x.clip.id === b.clipId), c = placed?.clip; if (!placed || !c?.assetId || c.kind !== 'video') throw bad('Select a video clip first.'); if (c.stabilize) throw bad('This clip is steadied, which moves its picture. Turn steadying off before following something in it.');
+  const local = b.at - placed.from / t.fps; if (local < 0 || local > placed.frames / t.fps) throw bad('Move the playhead onto that clip first.');
+  const r = await trackObject(proxyPath(await ownAsset(req.user._id, c.assetId)), { start: c.start, end: c.end }, clipTimeToSource(c, local), b.box), { at: _at, box: _box, ...use } = b;
+  return { ...(await applyOps(req.user._id, String(p._id), [{ op: 'follow_track', input: { ...use, points: r.points } }])), lost: r.lost };
+}));
+/** The edit written down for other programs. */
+api.get('/projects/:id/files/:file', route(async (req, res) => {
+  const p = await ownProject(req.user._id, id(req.params.id)), t = await current(p), assets = await mediaFor(p); if (!t.clips.length) throw bad('The timeline is empty.');
+  const make: Record<string, () => string> = { 'cuts.csv': () => cutListCsv(t, assets), 'cuts.edl': () => edl(t, assets, p.name), 'captions.srt': () => { const s = srt(t); if (!s) throw bad('This video has no captions. Turn subtitles on first.'); return s; }, 'guide.md': () => editGuide(t, assets, p.name) }, file = String(req.params.file); if (!Object.hasOwn(make, file)) throw missing('That file');
+  const text = make[file](); res.attachment(`${p.name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'video'} ${file}`); res.type({ csv: 'text/csv', edl: 'text/plain', srt: 'application/x-subrip', md: 'text/markdown' }[file.split('.')[1]]!); res.send(text);
+}));
+api.patch('/guides/:gid', route(async (req) => {
+  const b = body(zStyleGuide.pick({ name: true, points: true }).partial(), req.body), g = (await guidesOf(req.user._id)).find((x) => x.id === req.params.gid); if (!g) throw missing('That style guide');
+  await User.updateOne({ _id: req.user._id, 'guides.id': g.id }, { $set: { 'guides.$': { ...g, ...(b.name?.trim() ? { name: b.name.trim() } : {}), ...(b.points ? { points: b.points.map((x) => x.trim()).filter(Boolean) } : {}) } } }); return { guides: await guidesOf(req.user._id) };
+}));
+api.delete('/guides/:gid', route(async (req) => { await deleteGuide(req.user._id, String(req.params.gid)); return { guides: await guidesOf(req.user._id) }; }));
+
 // Assistant
+const needAi = () => { if (!aiConfigured()) throw new HttpError(503, 'The AI assistant needs an Anthropic API key. Add ANTHROPIC_API_KEY to the .env file and restart the app.'); };
 api.post('/projects/:id/chat', route((req) => { const { text } = body(z.object({ text: z.string().trim().min(1, 'Write what you would like to change.').max(4000) }), req.body); if (!aiConfigured()) throw new HttpError(503, 'The AI assistant needs an Anthropic API key. Add ANTHROPIC_API_KEY to the .env file and restart the app.'); return ask(req.user, id(req.params.id), text); }));
 api.post('/projects/:id/chat/stop', route(async (req) => { await ownProject(req.user._id, id(req.params.id)); return stopChat(String(req.params.id)); }));
-const zPlan = z.object({ summary: z.string().max(1000), styleId: z.enum(STYLES.map((s) => s.id) as [string, ...string[]]).nullable().default(null), seconds: z.number().min(1).max(3600).nullable().default(null), shots: z.array(z.object({ assetId: z.string(), start: z.number().min(0), end: z.number().min(0), why: z.string().max(200) })).max(60).default([]), limits: z.array(z.string()).default([]),
+const zPlan = z.object({ summary: z.string().max(1000), styleId: z.enum(STYLES.map((s) => s.id) as [string, ...string[]]).nullable().default(null), seconds: z.number().min(1).max(3600).nullable().default(null), shots: z.array(z.object({ assetId: z.string(), start: z.number().min(0), end: z.number().min(0), why: z.string().max(200) })).max(60).default([]), limits: z.array(z.string()).default([]), hooks: z.array(z.string().max(200)).max(5).optional(),
   steps: z.array(z.object({ agent: z.enum(['analysis', 'scene', 'audio', 'text']), task: z.string().trim().min(1, 'Every step needs a description.').max(2000) })).min(1, 'Keep at least one step.').max(12) });
 api.post('/projects/:id/chat/:mid/plan', route((req) => { const b = body(z.object({ approve: z.boolean(), plan: zPlan.optional() }), req.body), plan = b.plan && ({ ...b.plan, steps: b.plan.steps.map((s) => ({ ...s, status: s.agent === 'analysis' ? 'done' : 'pending', ops: [] })) } as EditPlan); return decidePlan(req.user, id(req.params.id), id(req.params.mid, 'That plan'), b.approve, plan); }));
+api.post('/projects/:id/chat/:mid/answers', route((req) => { needAi(); return answerQuestions(req.user, id(req.params.id), id(req.params.mid, 'Those questions'), body(z.object({ answers: z.record(z.string(), z.string().max(1000)) }), req.body).answers); }));
+api.post('/projects/:id/chat/:mid/direction', route((req) => { needAi(); const b = body(z.object({ index: z.number().int().min(0).max(2), note: z.string().trim().max(1000).default('') }), req.body); return chooseDirection(req.user, id(req.params.id), id(req.params.mid, 'Those directions'), b.index, b.note); }));
 api.post('/projects/:id/chat/:mid', route((req) => decide(req.user._id, id(req.params.id), id(req.params.mid, 'That proposal'), body(z.object({ apply: z.boolean() }), req.body).apply)));
 
 // Uploads and media
 api.post('/uploads', route(async (req) => {
-  const b = body(z.object({ name: z.string().min(1).max(255), size: z.number().int().min(1, 'This file is empty.'), projectId: z.string().nullable().default(null), role: z.enum(['auto', 'footage', 'music', 'sfx', 'voiceover', 'logo', 'image']).default('auto') }), req.body);
+  const b = body(z.object({ name: z.string().min(1).max(255), size: z.number().int().min(1, 'This file is empty.'), projectId: z.string().nullable().default(null), role: z.enum(['auto', 'footage', 'music', 'sfx', 'voiceover', 'logo', 'image', 'reference']).default('auto') }), req.body);
   if (b.projectId) await ownProject(req.user._id, id(b.projectId, 'The project')); return begin(req.user._id, { ...b, name: path.basename(b.name) });
 }));
 api.put('/uploads/:id', route((req) => append(req.user._id, id(req.params.id, 'The upload'), Number(req.query.offset) || 0, req)));
@@ -97,6 +127,8 @@ api.post('/assets/:id/retry', route(async (req) => { const a = await ownAsset(re
 api.post('/assets/:id/transcribe', route(async (req) => { const a = await ownAsset(req.user._id, req.params.id), b = body(z.object({ language: z.string().regex(/^[a-z]{2,3}$/).optional() }), req.body ?? {}); if (!a.hasAudio) throw bad('This file has no sound to transcribe.'); await transcribeAsset(String(a._id), b.language); return toAsset((await AssetModel.findById(a._id)) as any); }));
 /** Have the AI look at a file now, for when that is not done automatically. */
 api.post('/assets/:id/describe', route(async (req) => { const a = await ownAsset(req.user._id, req.params.id); if (a.status !== 'ready' || a.kind === 'audio') throw bad('Only finished videos and photos can be looked at.'); if (!aiConfigured()) throw new HttpError(503, 'This needs an Anthropic API key. Add ANTHROPIC_API_KEY to the .env file and restart the app.'); await describeAsset(String(a._id)); return toAsset((await ownAsset(req.user._id, req.params.id)) as any); }));
+/** Study a reference video now. */
+api.post('/assets/:id/study', route(async (req) => { const a = await ownAsset(req.user._id, req.params.id); if (a.role !== 'reference') throw bad('Only reference videos are studied.'); needAi(); await studyAsset(String(a._id)); return toAsset((await ownAsset(req.user._id, req.params.id)) as any); }));
 api.get('/assets/:id/audio', route(async (req, res) => {
   const a = await ownAsset(req.user._id, req.params.id); if (!a.hasAudio) throw bad('This file has no sound.'); const wav = req.query.format === 'wav', out = local(`${assetDir(a)}/audio.${wav ? 'wav' : 'mp3'}`);
   if (!(await fs.stat(out).catch(() => null))) { const tmp = out.replace(/\.(\w+)$/, `.${Date.now()}.$1`); await extractAudio(await originalPath(a), tmp); await fs.rename(tmp, out); }

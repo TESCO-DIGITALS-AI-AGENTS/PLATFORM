@@ -1,10 +1,11 @@
 import {
-  type Asset, type AudioItem, type Blur, type Clip, type Overlay, type Prep, type Side, type Timeline, audioGain, audioPrep, blurSigma, clipGain, clipPose, cropPosition, css, isIdentity, layerGain, layerOrder, layerPose, layout,
+  type Asset, type AudioItem, type Blur, type Clip, type Overlay, type Prep, type Side, type Timeline, audioGain, audioPrep, blurSigma, clipGain, clipPose, cropPosition, css, isIdentity, layerGain, layerOrder, blurArea, effectOrder, layerPose, layout,
   needsCutout, placeCues, prepKey, prepStart, resolveGrade, shapeCss, sourceOf, speechRanges, speedSteps, subtitleY, textOrder, transitionAt, videoPrep,
 } from '@ave/shared';
 import React, { useMemo } from 'react';
 import { AbsoluteFill, Html5Audio, Html5Video, Img, Sequence, useCurrentFrame } from 'remotion';
 import { CardView } from './CardView';
+import { EffectView } from './EffectView';
 import { ChromaFilter, GradeFilter, SideFilter } from './Filters';
 import { SubtitleView, activeWord } from './SubtitleView';
 import { TextView } from './TextView';
@@ -68,7 +69,7 @@ const ClipView: React.FC<{ clip: Clip; frames: number; overlapIn: number; overla
               {((keyed && bg.mode === 'blur') || (!keyed && clip.fit === 'blur' && clip.kind !== 'card')) && <AbsoluteFill style={{ filter: `blur(${soft}px)`, transform: 'scale(1.1)' }}>{picture({ ...fitted, objectFit: 'cover' }, false, true)}</AbsoluteFill>}
               {clip.chroma.enabled ? <AbsoluteFill style={{ filter: `url(#${id}-k)` }}>{picture(fitted, true)}</AbsoluteFill> : picture(fitted, true)}
             </AbsoluteFill>
-            <BlurArea blur={clip.blur} sigma={sigma} />
+            <BlurArea blur={blurArea(clip, time)} sigma={sigma} />
           </AbsoluteFill>
           <Vignette v={g.vignette} />
         </AbsoluteFill>
@@ -93,7 +94,7 @@ const LayerView: React.FC<{ o: Overlay; a: Asset; frames: number; t: Timeline; p
     <div data-item={o.id} style={{ position: 'absolute', left: 0, top: 0, width: pose.w, height: pose.h, ...origin, transform: css(pose.matrix), opacity: pose.opacity, mixBlendMode: o.blend === 'add' ? 'plus-lighter' : o.blend, clipPath: pose.reveal < 1 ? `inset(0 ${(1 - pose.reveal) * 100}% 0 0)` : undefined }}>
       <div style={{ position: 'absolute', inset: 0, willChange: sigma > 0.3 && !whole ? 'opacity' : undefined, ...(o.mask.enabled ? shapeCss(o.mask, o.mask.invert) : {}) }}>
         <div style={{ position: 'absolute', inset: 0, filter: filters || undefined }}>{o.chroma.enabled ? <div style={{ position: 'absolute', inset: 0, filter: `url(#${id}-k)` }}>{media}</div> : media}</div>
-        {!whole && <BlurArea blur={o.blur} sigma={sigma} />}{!clear && <Vignette v={g.vignette} />}
+        {!whole && <BlurArea blur={blurArea(o, frame / fps)} sigma={sigma} />}{!clear && <Vignette v={g.vignette} />}
       </div>
     </div>
     {apart && <Sound item={o} a={a} frames={frames} t={t} prepared={prepared} volume={volume} />}
@@ -129,6 +130,7 @@ export const Preview: React.FC<{ timeline: Timeline; media: Media; prepared?: Pr
     </Sequence>)}
     {t.letterbox > 0 && <><div style={{ position: 'absolute', top: 0, width: '100%', height: `${t.letterbox * 100}%`, background: '#000' }} /><div style={{ position: 'absolute', bottom: 0, width: '100%', height: `${t.letterbox * 100}%`, background: '#000' }} /></>}
     {layerOrder(t).map((o) => { const a = media[o.assetId], n = Math.max(1, f(o.duration)); return a ? <Sequence key={o.id} layout="none" from={f(o.start)} durationInFrames={n}><LayerView o={o} a={a} frames={n} t={t} prepared={prepared} /></Sequence> : null; })}
+    {effectOrder(t).map((e) => now >= e.start - 1e-6 && now < e.start + e.duration ? <EffectView key={e.id} item={e} width={W} height={H} t={now - e.start} /> : null)}
     {textOrder(t).map((x) => now >= x.start - 1e-6 && now < x.start + x.duration ? <TextView key={x.id} item={x} width={W} height={H} t={now - x.start} /> : null)}
     {cue && <SubtitleView sub={{ ...t.subtitles, y: subtitleY(t) }} cue={cue} active={activeWord(cue, now)} width={W} height={H} />}
     {black > 0 && <AbsoluteFill style={{ background: '#000', opacity: Math.min(1, black) }} />}

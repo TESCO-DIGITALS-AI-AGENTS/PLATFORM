@@ -11,12 +11,15 @@ export interface FramePose {
   /** Picture pixels to frame pixels. */ m: Matrix; /** Opacity. */ o: number; /** Blur radius of the picture. */ s?: number;
   /** Blur across and down, after everything else. */ bx?: number; by?: number; /** Red and blue split. */ split?: number;
   /** Reveal shape and how far it has opened. */ r?: ['left' | 'wipe' | 'circle' | 'clock', number];
+  /** Blur shape in this frame, when it follows something: x, y, width and height as fractions. */ a?: [number, number, number, number];
   /** Where the vignette goes. Empty means it fills the frame. */ v?: Matrix | null;
 }
 export interface ComposeLayer extends Source {
   from: number; frames: number; poses: FramePose[];
   fill?: Source | { sigma: number } | { color: [number, number, number] };
-  key?: { p: number[]; lo: number; hi: number; spill: number[] }; lut?: { matrix: number[][]; curves: number[][] };
+  key?: { p: number[]; lo: number; hi: number; spill: number[] };
+  /** Where the picture sits inside the frame when it is shown whole: left, top, right, bottom in pixels. Outside it is see-through. */
+  hold?: [number, number, number, number]; lut?: { matrix: number[][]; curves: number[][] };
   mask?: object; blur?: object; vignette?: number; bw?: number; bh?: number; grain?: number; flow?: number; shutter?: number; blend?: string;
 }
 export interface ComposeJob { w: number; h: number; fps: number; frames: number; base?: Source; layers: ComposeLayer[]; letterbox?: number; flash?: ({ o: number; c: [number, number, number]; x: number | null } | null)[]; out: string[] }

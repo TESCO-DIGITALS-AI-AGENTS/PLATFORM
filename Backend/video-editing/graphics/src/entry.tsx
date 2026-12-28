@@ -1,14 +1,15 @@
-import type { Card, PlacedCue, Subtitles, TextItem, Timeline } from '@ave/shared';
+import type { Card, EffectItem, PlacedCue, Subtitles, TextItem, Timeline } from '@ave/shared';
 import React, { useEffect, useState } from 'react';
 import { AbsoluteFill, Composition, continueRender, delayRender, registerRoot, useCurrentFrame } from 'remotion';
 import { CardView } from './CardView';
+import { EffectView } from './EffectView';
 import { loadFonts } from './fonts';
 import { type Media, type Prepared, Preview } from './Preview';
 import { SubtitleView } from './SubtitleView';
 import { TextView } from './TextView';
 
 type Base = { width: number; height: number; fps: number; frames: number };
-export type GraphicsProps = Base & { from: number; texts: TextItem[] };
+export type GraphicsProps = Base & { from: number; texts: TextItem[]; effects?: EffectItem[] };
 export type CardProps = Base & { card: Card; logo?: string };
 export type SubtitleProps = Base & { sub: Omit<Subtitles, 'cues'>; states: { cue: PlacedCue | null; active: number }[] };
 
@@ -20,6 +21,7 @@ const WithFonts: React.FC<{ fonts: { font: string; weight: number }[]; children:
 const Graphics: React.FC<GraphicsProps> = (p) => {
   const now = (useCurrentFrame() + p.from) / p.fps;
   return <WithFonts fonts={p.texts.map((x) => ({ font: x.font, weight: x.weight }))}><AbsoluteFill>
+    {p.effects?.map((e) => (now >= e.start - 1e-6 && now < e.start + e.duration ? <EffectView key={e.id} item={e} width={p.width} height={p.height} t={now - e.start} /> : null))}
     {p.texts.map((x) => (now >= x.start - 1e-6 && now < x.start + x.duration ? <TextView key={x.id} item={x} width={p.width} height={p.height} t={now - x.start} /> : null))}
   </AbsoluteFill></WithFonts>;
 };

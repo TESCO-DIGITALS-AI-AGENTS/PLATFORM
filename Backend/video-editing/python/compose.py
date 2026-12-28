@@ -110,6 +110,12 @@ def lut_for(d):
     return m, (t * 255 + 0.5).astype(np.uint8)[None]
 
 
+def cover(hold, w, h):
+    """Moves the picture so that it fills the frame, a tenth larger, for a blurred background."""
+    x0, y0, x1, y1 = hold or (0, 0, w, h); s = 1.1 * max(w / (x1 - x0), h / (y1 - y0))
+    return np.float64([[s, 0, w / 2 - s * (x0 + x1) / 2], [0, s, h / 2 - s * (y0 + y1) / 2]])
+
+
 class Layer:
     def __init__(self, d):
         self.d, self.src = d, None
@@ -146,9 +152,9 @@ class Layer:
         if self.flow is None: return self.src.next()
         now = self.ahead; self.ahead = self.src.next(); return self.smear(now, None if self.src.done else self.ahead)
 
-    def picture(self, sigma):
+    def picture(self, sigma, spot=None):
         """Colour (already multiplied by alpha) and alpha, before it is moved. alpha None means solid."""
-        d = self.d; still = d.get("still") and self.cache is not None and self.cache[0] == sigma
+        d = self.d; still = d.get("still") and self.cache is not None and self.cache[0] == (sigma, spot)
         if still: return self.cache[1]
         img = self.frame(); a = None
         if img.shape[2] == 4: a = img[:, :, 3]; img = img[:, :, :3]
@@ -161,11 +167,13 @@ class Layer:
             else: clean = img
             orig, img, a = img, clean, ka if a is None else cv2.multiply(a, ka, scale=1 / 255)
         else: orig = img
+        hold = d.get("hold")
+        if hold and a is not None: keep = np.zeros_like(a); x0, y0, x1, y1 = hold; keep[y0:y1, x0:x1] = a[y0:y1, x0:x1]; a = keep
         if a is not None: img = times(img, a)
         f = d.get("fill")
         if f and a is not None:
             if "cmd" in f: back = self.fill.next()[:, :, :3]
-            elif "sigma" in f: h, w = orig.shape[:2]; back = gauss(cv2.warpAffine(orig, np.float64([[1.1, 0, -0.05 * w], [0, 1.1, -0.05 * h]]), (w, h), borderMode=cv2.BORDER_REPLICATE), f["sigma"], f["sigma"], cv2.BORDER_REFLECT)
+            elif "sigma" in f: h, w = orig.shape[:2]; back = gauss(cv2.warpAffine(orig, cover(hold, w, h), (w, h), borderMode=cv2.BORDER_REPLICATE), f["sigma"], f["sigma"], cv2.BORDER_REFLECT)
             else: back = np.full(img.shape, f["color"][::-1], np.uint8)
             img = cv2.add(img, times(back, 255 - a)); a = None
         if self.lut and d.get("lut"):
@@ -175,13 +183,15 @@ class Layer:
                 s = np.clip(img.astype(np.float32) * (255 / np.maximum(a, 1).astype(np.float32))[:, :, None], 0, 255).astype(np.uint8)
                 img = times(cv2.LUT(cv2.transform(s, m), t), a)
         if sigma > 0.3:
+            if spot and self.area is not None:                       # the shape follows something, so it is drawn again
+                b = d["blur"]; self.area = shape({**b, "x": spot[0], "y": spot[1], "w": spot[2], "h": spot[3]}, img.shape[1], img.shape[0], b["where"] == "outside")
             if self.area is not None: soft = gauss(img, sigma, sigma, cv2.BORDER_REFLECT); img = cv2.add(times(soft, self.area), times(img, 255 - self.area))
             elif a is None and not d.get("alpha"): img = gauss(img, sigma, sigma, cv2.BORDER_REFLECT)
             else:
                 if a is None: a = np.full(img.shape[:2], 255, np.uint8)
                 img, a = gauss(img, sigma, sigma, cv2.BORDER_CONSTANT), gauss(a, sigma, sigma, cv2.BORDER_CONSTANT)
         if self.mask is not None: img = times(img, self.mask); a = self.mask if a is None else cv2.multiply(a, self.mask, scale=1 / 255)
-        if d.get("still"): self.cache = (sigma, (img, a))
+        if d.get("still"): self.cache = ((sigma, spot), (img, a))
         return img, a
 
     def warp(self, img, a, m, need_alpha):
@@ -206,7 +216,7 @@ class Layer:
         if k < 0 or k >= d["frames"]: return canvas
         q = d["poses"][k]; m, opacity, sigma = q["m"], q["o"], q.get("s", 0)
         if opacity <= 0.001 and not d.get("still"): self.frame() if not d.get("fill") else self.picture(0); return canvas
-        img, a = self.picture(sigma)
+        img, a = self.picture(sigma, tuple(q["a"]) if q.get("a") else None)
         bx, by, split = q.get("bx", 0), q.get("by", 0), q.get("split", 0)
         if q.get("r"):
             r = reveal(q["r"][0], q["r"][1], img.shape[1], img.shape[0]); img = times(img, r); a = r if a is None else cv2.multiply(a, r, scale=1 / 255)

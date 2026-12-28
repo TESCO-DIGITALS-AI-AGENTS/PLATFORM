@@ -14,9 +14,12 @@ export function settlePlan(before: EditPlan, after: EditPlan, assets: Asset[] = 
   if (was.filter((s) => kept.has(key(s))).map(key).join() !== order) changes.push(`Use the shots in exactly the order listed: ${now.map((s, i) => `${i + 1}. ${name(s)}`).join(', ')}.`);
   if ((before.styleId ?? null) !== (after.styleId ?? null)) changes.push(after.styleId ? `Use the ${STYLES.find((s) => s.id === after.styleId)?.name ?? after.styleId} style.` : 'Do not apply a style preset.');
   if ((before.seconds ?? null) !== (after.seconds ?? null)) changes.push(after.seconds ? `The finished video must be ${after.seconds} seconds long.` : 'The length is free.');
+  const hook = after.hooks?.[0]; if (hook && hook !== before.hooks?.[0]) changes.push(`Open with this line on screen: "${hook}".`);
   const agents = new Set(after.steps.map((s) => s.agent)), dropped = before.steps.filter((s) => s.agent !== 'analysis' && !agents.has(s.agent));
   if (dropped.length) changes.push(`The user removed this work, so do not do it: ${dropped.map((s) => s.task).join(' ')}`);
-  return { ...after, leftOut, changes };
+  // The table describes the plan as it was, so it no longer holds once shots, order or length changed.
+  const table = leftOut.length || changes.length ? [] : before.table;
+  return { ...after, direction: before.direction, story: before.story, hooks: after.hooks?.length ? after.hooks : before.hooks, scope: before.scope, table, leftOut, changes };
 }
 
 /** Clips that show footage the user took out of the plan. */

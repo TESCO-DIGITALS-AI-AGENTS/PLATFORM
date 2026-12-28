@@ -13,9 +13,10 @@ export const BLENDS = ['normal', 'screen', 'multiply', 'overlay', 'add'] as cons
 export const SHAPES = ['rectangle', 'ellipse'] as const;
 export const EASES = ['linear', 'ease', 'ease_in', 'ease_out', 'hold'] as const;
 /** What keyframes can animate. Positions, scale, rotation, opacity and blur are for pictures and text; volume is for sound. */
-export const KEY_PROPS = ['x', 'y', 'scale', 'rotation', 'opacity', 'blur', 'volume'] as const;
+/** areaX, areaY and areaSize move and grow the shape of a blur, so that it can follow something. */
+export const KEY_PROPS = ['x', 'y', 'scale', 'rotation', 'opacity', 'blur', 'volume', 'areaX', 'areaY', 'areaSize'] as const;
 export type KeyProp = (typeof KEY_PROPS)[number];
-export const KEY_RANGE: Record<KeyProp, [number, number]> = { x: [-2, 3], y: [-2, 3], scale: [0, 10], rotation: [-3600, 3600], opacity: [0, 1], blur: [0, 1], volume: [0, 3] };
+export const KEY_RANGE: Record<KeyProp, [number, number]> = { x: [-2, 3], y: [-2, 3], scale: [0, 10], rotation: [-3600, 3600], opacity: [0, 1], blur: [0, 1], volume: [0, 3], areaX: [-1, 2], areaY: [-1, 2], areaSize: [0.05, 10] };
 
 /** t is seconds from the start of the item on the timeline. The ease shapes the way to the next keyframe. */
 export const zKey = z.object({ t: z.number().min(0), v: z.number(), ease: z.enum(EASES).default('ease') });
@@ -104,6 +105,8 @@ export const zClip = z.object({
   /** Custom speed curve: [place in the clip 0..1, speed]. Used when ramp is "custom". */
   curve: z.array(z.tuple([z.number().min(0).max(1), z.number().min(0.1).max(8)])).max(24).default([]),
   enhance: z.boolean().default(false),
+  /** An approved shot. Nothing changes it until it is unlocked. */
+  locked: z.boolean().default(false),
   label: z.string().default(''),
 });
 export type Clip = z.infer<typeof zClip>;
@@ -210,9 +213,32 @@ export const zSubtitles = z.object({
   accent: z.string().default('#ffd60a'),
   y: z.number().min(0).max(1).default(0.85),
   uppercase: z.boolean().default(false),
+  /** Longest line, in words, when lines are built from speech. */
+  maxWords: z.number().int().min(1).max(14).default(7),
   cues: z.array(zCue).default([]),
 });
 export type Subtitles = z.infer<typeof zSubtitles>;
+
+export const EFFECTS = ['dust', 'snow', 'rain', 'embers', 'sparks', 'confetti', 'bokeh', 'light_leak', 'lens_flare', 'light_sweep', 'glow', 'flash', 'progress_bar'] as const;
+/** Drawn particles and light, above the footage and layers and below the titles. */
+export const zEffect = z.object({
+  id: z.string(),
+  type: z.enum(EFFECTS),
+  start: z.number().min(0),
+  duration: z.number().min(0.1),
+  /** How much of it: number of particles, or brightness of light. */
+  amount: z.number().min(0).max(1).default(0.5),
+  size: z.number().min(0.1).max(3).default(1),
+  speed: z.number().min(0.1).max(4).default(1),
+  /** null uses the natural colour of the effect. */
+  color: z.string().nullable().default(null),
+  /** Where it comes from, for sparks, flares and glows; the height of a progress bar. */
+  x: z.number().min(-1).max(2).default(0.5),
+  y: z.number().min(-1).max(2).default(0.5),
+  hidden: z.boolean().default(false),
+  locked: z.boolean().default(false),
+});
+export type EffectItem = z.infer<typeof zEffect>;
 
 export const zTimeline = z.object({
   width: z.number().int().min(64).max(4096),
@@ -221,6 +247,7 @@ export const zTimeline = z.object({
   clips: z.array(zClip).default([]),
   texts: z.array(zText).default([]),
   overlays: z.array(zOverlay).default([]),
+  effects: z.array(zEffect).default([]),
   audio: z.array(zAudio).default([]),
   subtitles: zSubtitles,
   letterbox: z.number().min(0).max(0.3).default(0),

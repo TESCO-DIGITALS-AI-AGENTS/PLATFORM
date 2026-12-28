@@ -78,3 +78,22 @@ What was already real and is kept: one timeline document changed only through ed
 6. Timeline interface: tracks, keyframes, copy and paste, on-screen handles
 7. Styles and export options
 8. Tests on real footage, including frame-by-frame comparison of preview and export
+
+# Upgrade to a professional director and editor
+
+Asked for on 28 December 2026, with the guide "Edit Videos Your Way with Claude" as a reference.
+
+| Asked for | How it works |
+|---|---|
+| Understand the brief, ask when something is missing | `shared/src/brief.ts` holds the brief. The agent fills it from the chat, asks at most five questions before a whole new video, and never asks the same thing twice |
+| Learn from a reference video | `python/study_reference.py` measures shot lengths, transitions, camera movement, colour, text and cuts on the beat. The AI turns this and sample frames into a written style guide that can be edited and used again |
+| Three creative directions | Safe and professional, bold and creative, experimental and cinematic. The chosen one becomes the plan |
+| Timecoded plan | Creative direction, story, opening lines to choose from, and a table of every part with picture, text and sound |
+| Precise revisions | A request about one moment limits the change to it. Clips outside it and approved clips are protected in `applyOp` itself, so no agent can change them |
+| Motion tracking | `python/track_object.py` follows what was pointed at and stops at a shot change. The path is stored as normal keyframes |
+| Particle and light effects | Thirteen kinds drawn by `graphics/src/EffectView.tsx`, the same in preview and export |
+| Safe areas | `shared/src/safe.ts` knows where each platform puts its buttons. The agent repairs text that lands there |
+| Final checks | Measured checks for size, shape, frame rate, sync, transitions, captions, logo, colour, ending and file integrity, then the AI looks at frames of the finished file |
+| Other programs | Cut list, EDL, SRT and written instructions from `shared/src/deliver.ts` |
+
+Left out: cutting one long video into several separate clips in one step, and direct control of After Effects, CapCut or Premiere Pro.

@@ -113,5 +113,22 @@ test('older projects, prepared previews, sound syncing and sound exports', async
   const rec = p.assets.find((x: any) => x.name === 'recorder.wav').id, s = await a.call('POST', `${u}/sync-audio`, { clipId: clip, assetId: rec }); assert.ok(Math.abs(s.timeline.audio[0].offset - 2.37) < 0.02, String(s.timeline.audio[0].offset)); assert.equal(s.timeline.clips[0].volume, 0);
   const job = (await a.call('POST', `${u}/exports`, { width: 1280, height: 720, fps: 30, quality: 'high', container: 'mp3', audioBitrate: 192 })).id, j = await until(async () => (await a.call('GET', '/api/exports')).find((x: any) => x.id === job && ['done', 'failed'].includes(x.status))); assert.equal(j.status, 'done', j.error); assert.ok(j.report.passed); assert.equal((await a.raw('GET', j.thumbUrl)).status, 200);
   const r = await a.raw('GET', `${j.url}?download=1`), out = path.join(DIR, 'sound.mp3'); assert.match(r.headers.get('content-disposition')!, /\.mp3/); fs.writeFileSync(out, Buffer.from(await r.arrayBuffer())); const i = await probe(out); assert.equal(i.kind, 'audio'); assert.ok(Math.abs(i.duration - 6) < 0.2);
-  const me = await a.call('PATCH', '/api/auth/me', { approval: 'always', analyseUploads: false }); assert.deepEqual(me.user.settings, { approval: 'always', analyseUploads: false });
+  const me = await a.call('PATCH', '/api/auth/me', { approval: 'always', analyseUploads: false }); assert.deepEqual(me.user.settings, { approval: 'always', analyseUploads: false, askFirst: true, checkExports: true });
+});
+
+test('brief, style guides, following a subject, approval and files for other programs', async () => {
+  await a.listen(); const id = (await a.call('POST', '/api/projects', { name: 'Studio', format: 'youtube' })).id, u = `/api/projects/${id}`; await a.upload(path.join(M, 'green.mp4'), { projectId: id });
+  let p = await until(async () => { const p = await a.call('GET', u); return p.timeline.clips.length && p.assets.filter((x: any) => x.projectId === id).every((x: any) => x.status === 'ready') && p; });
+  await a.call('PUT', `${u}/brief`, { brief: { platform: 'Instagram', audience: 'Runners' } }); p = await a.call('GET', u); assert.equal(p.brief.platform, 'Instagram'); assert.equal(p.guideId, null); assert.ok(a.events.some((e) => e.type === 'project' && e.projectId === id && e.brief.audience === 'Runners'));
+  await b.call('PUT', `${u}/brief`, { brief: { platform: 'X' } }, 404); await a.call('PUT', `${u}/brief`, { guideId: 'nope' }, 404);
+  // A guide put in place by hand, since studying a reference needs the AI.
+  const db = await mongoose.createConnection(DB).asPromise(); await db.collection('users').updateOne({ email: 'a@example.com' }, { $set: { guides: [{ id: 'g1', name: 'Fast sport', points: ['Cut on every beat'], sourceName: 'ref.mp4', styleId: null, shotLength: 1.2, createdAt: new Date().toISOString() }] } }); await db.close();
+  await a.call('PUT', `${u}/brief`, { guideId: 'g1' }); let g = await a.call('PATCH', '/api/guides/g1', { name: 'Sport', points: ['Cut on every beat', ' ', 'Bold type'] }); assert.deepEqual([g.guides[0].name, g.guides[0].points], ['Sport', ['Cut on every beat', 'Bold type']]); await b.call('PATCH', '/api/guides/g1', { name: 'X' }, 404);
+  assert.equal((await a.call('GET', u)).guideId, 'g1'); g = await a.call('DELETE', '/api/guides/g1'); assert.equal(g.guides.length, 0); assert.equal((await a.call('GET', u)).guideId, null);
+  const clip = p.timeline.clips[0], s = 2, box = { x: (640 + 160 * Math.sin(s * 2)) / 1280, y: (350 + 40 * Math.cos(s * 3)) / 720, w: 0.4, h: 0.7 };
+  const f = await a.call('POST', `${u}/track`, { clipId: clip.id, at: s - clip.start, box, use: 'blur' }); assert.ok(f.timeline.clips[0].keys.areaX.length > 3); assert.equal(f.timeline.clips[0].blur.where, 'inside'); await a.call('POST', `${u}/track`, { clipId: clip.id, at: 999, box, use: 'blur' }, 400);
+  await a.call('POST', `${u}/ops`, { ops: [{ op: 'approve_shots', input: { clips: [clip.id], approved: true } }] }); await a.call('POST', `${u}/ops`, { ops: [{ op: 'set_speed', input: { clips: [clip.id], speed: 2 } }] }, 422);
+  await a.call('POST', `${u}/ops`, { ops: [{ op: 'add_cue', input: { start: 0.5, end: 1.5, text: 'Hello there' } }] });
+  for (const [name, has] of [['cuts.csv', 'green'], ['cuts.edl', 'TITLE'], ['captions.srt', 'Hello there'], ['guide.md', 'green']] as const) { const r = await a.raw('GET', `${u}/files/${name}`), t = await r.text(); assert.equal(r.status, 200, name); assert.match(r.headers.get('content-disposition')!, /attachment/); assert.ok(t.includes(has), `${name}: ${t.slice(0, 200)}`); assert.equal((await b.raw('GET', `${u}/files/${name}`)).status, 404); }
+  assert.equal((await a.raw('GET', `${u}/files/other.txt`)).status, 404);
 });

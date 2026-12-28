@@ -11,7 +11,7 @@ export const authRoutes = Router();
 const limit = rateLimit({ windowMs: 15 * 60_000, limit: 30, skipSuccessfulRequests: true, validate: { xForwardedForHeader: false },
   // On Render everyone arrives through the same proxies, so attempts are counted per email or sign-in there.
   keyGenerator: (req) => (config.hosted ? `who:${String(req.body?.email ?? req.cookies?.[COOKIE] ?? '').toLowerCase().slice(0, 200)}` : ipKeyGenerator(req.ip ?? '')), standardHeaders: true, legacyHeaders: false, message: { error: 'Too many attempts. Wait 15 minutes and try again.' } });
-export const publicUser = (u: Doc<UserDoc>) => ({ id: String(u._id), email: u.email, name: u.name, brand: u.brand, settings: { approval: approvalOf(u.settings), analyseUploads: u.settings?.analyseUploads !== false }, usage: u.usage });
+export const publicUser = (u: Doc<UserDoc>) => ({ id: String(u._id), email: u.email, name: u.name, brand: u.brand, settings: { approval: approvalOf(u.settings), analyseUploads: u.settings?.analyseUploads !== false, askFirst: u.settings?.askFirst !== false, checkExports: u.settings?.checkExports !== false }, usage: u.usage });
 const email = z.email('Enter a valid email address.').max(200).transform((v) => v.toLowerCase()), password = z.string().min(8, 'Use at least 8 characters.').max(200);
 const cookie = { httpOnly: true, sameSite: 'lax' as const, secure: config.secureCookies, path: '/', maxAge: 30 * 864e5 };
 
@@ -31,8 +31,8 @@ authRoutes.post('/logout', route(async (req, res) => { const t = req.cookies?.[C
 authRoutes.post('/ticket', auth, route((req) => ({ ticket: ticketFor(req.user._id) })));
 authRoutes.get('/me', auth, route((req) => ({ user: publicUser(req.user) })));
 authRoutes.patch('/me', auth, route(async (req) => {
-  const b = body(z.object({ name: z.string().trim().min(1).max(80).optional(), approval: z.enum(['always', 'plan', 'never']).optional(), analyseUploads: z.boolean().optional() }), req.body), u = req.user;
-  if (b.name) u.name = b.name; if (b.approval || b.analyseUploads !== undefined) { u.settings = { ...u.settings, ...(b.approval ? { approval: b.approval } : {}), ...(b.analyseUploads === undefined ? {} : { analyseUploads: b.analyseUploads }) }; u.markModified('settings'); }
+  const b = body(z.object({ name: z.string().trim().min(1).max(80).optional(), approval: z.enum(['always', 'plan', 'never']).optional(), analyseUploads: z.boolean().optional(), askFirst: z.boolean().optional(), checkExports: z.boolean().optional() }), req.body), u = req.user;
+  if (b.name) u.name = b.name; const { name: _name, ...set } = b, changed = Object.fromEntries(Object.entries(set).filter(([, v]) => v !== undefined)); if (Object.keys(changed).length) { u.settings = { ...u.settings, ...changed }; u.markModified('settings'); }
   await u.save(); return { user: publicUser(u) };
 }));
 authRoutes.post('/password', limit, auth, route(async (req, res) => {

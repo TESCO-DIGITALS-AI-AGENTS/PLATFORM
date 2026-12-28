@@ -56,4 +56,4 @@ test('projects saved before the upgrade open unchanged', () => {
   for (const x of old.texts) for (const k of ['track', 'rotation', 'opacity', 'outline', 'hidden', 'locked', 'keys']) delete x[k]; for (const x of old.audio) for (const k of ['enhance', 'keys', 'locked']) delete x[k];
   assert.deepEqual(zTimeline.parse(old), t); assert.equal(applyOp(old, 'split_clip', { at: 3 }, ctx).timeline.clips.length, 3);
 });
-test('operations only the interface uses are marked', () => assert.deepEqual(Object.entries(OPS).filter(([, d]) => (d as any).ui).map(([k]) => k).sort(), ['attach_recording', 'paste_items']));
+test('operations only the interface uses are marked', () => assert.deepEqual(Object.entries(OPS).filter(([, d]) => (d as any).ui).map(([k]) => k).sort(), ['attach_recording', 'follow_track', 'paste_items']));

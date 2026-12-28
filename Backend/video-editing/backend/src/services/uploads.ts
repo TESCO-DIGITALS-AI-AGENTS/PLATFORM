@@ -25,6 +25,7 @@ export async function begin(userId: unknown, o: { name: string; size: number; pr
   if (!kind) throw bad(`"${o.name}" cannot be used. Supported files: ${Object.values(FORMATS).flat().map((x) => x.toUpperCase()).join(', ')}.`);
   if (['music', 'sfx', 'voiceover'].includes(o.role) && kind === 'image') throw bad('Choose an audio file, or a video to take the sound from.');
   if (o.role === 'logo' && kind !== 'image') throw bad('A logo has to be a picture. PNG with a transparent background works best.');
+  if (o.role === 'reference' && kind !== 'video') throw bad('A reference has to be a video, so that its cuts and movement can be studied.');
   if (o.size > config.maxUpload) throw new HttpError(413, `This file is larger than the ${Math.round(config.maxUpload / 1024 ** 3)} GB limit.`);
   await fsp.mkdir(dir(), { recursive: true });
   for (const f of await fsp.readdir(dir())) if (f.endsWith('.json')) {

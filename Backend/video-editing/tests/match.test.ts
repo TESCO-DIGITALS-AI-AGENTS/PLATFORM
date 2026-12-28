@@ -52,3 +52,16 @@ test('titles, letterbox, subtitles order, fades', async () => {
   words.forEach((animation, i) => { t = edit(t, ['add_text', { text: `Title ${animation}`, start: i * 0.8, duration: 0.8, animation, rotation: i * 3, outline: i % 2 ? '#000000' : null, y: 0.4 }]); });
   const { output } = await render('titles', t); check(await compare('titles', t, words.map((label, i) => ({ frame: i * 24 + 8, label })), output), 0.95, 4);
 });
+test('footage shown whole in a tall frame keeps its background to the edges', async () => {
+  const list: [string, Record<string, any>, ...[string, any][]][] = [
+    ['green on colour', { assetId: 'g', start: 1, end: 2 }, ['set_framing', { fit: 'contain' }], ['set_chroma_key', {}], ['set_background', { mode: 'color', color: '#c04020' }]],
+    ['green on colour, blurred sides', { assetId: 'g', start: 2, end: 3 }, ['set_framing', { fit: 'blur' }], ['set_chroma_key', {}], ['set_background', { mode: 'color', color: '#2060c0' }]],
+    ['green on blur', { assetId: 'g', start: 1, end: 2 }, ['set_framing', { fit: 'contain' }], ['set_chroma_key', {}], ['set_background', { mode: 'blur' }]],
+    ['cut-out on blur', { assetId: 'g', start: 3, end: 4 }, ['set_framing', { fit: 'contain' }], ['set_background', { mode: 'blur' }]],
+    ['green on colour, larger', { assetId: 'g', start: 1, end: 2 }, ['set_framing', { fit: 'contain' }], ['set_chroma_key', {}], ['set_background', { mode: 'color', color: '#c04020' }], ['set_transform', { scale: 1.5 }]],
+    ['sides blurred', { assetId: 'v', start: 15.5, end: 16.5 }, ['set_framing', { fit: 'blur' }]],
+  ];
+  let t = start(...list.map(([, c]) => ['add_clip', c] as [string, any])); t = edit(t, ['set_format', { format: 'reel' }]);
+  list.forEach(([, , ...ops], i) => { const id = t.clips[i].id; t = edit(t, ...ops.map(([n, x]) => [n, ['set_background', 'set_framing'].includes(n) ? { clips: [id], ...x } : { items: [id], ...x }] as [string, any])); });
+  const { output } = await render('tall', t), l = layout(t); check(await compare('tall', t, list.map(([label], i) => ({ frame: l.clips[i].from + 12, label })), output), 0.93, 5);
+});

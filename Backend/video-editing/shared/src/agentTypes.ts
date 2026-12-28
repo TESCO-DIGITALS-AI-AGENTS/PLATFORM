@@ -1,3 +1,5 @@
+import type { Brief, Direction, Question, StyleGuide } from './brief';
+import type { TableRow } from './deliver';
 import type { Timeline } from './timeline';
 export type AgentName = 'director' | 'analysis' | 'scene' | 'audio' | 'text' | 'rendering' | 'quality';
 export const AGENT_LABELS: Record<AgentName, string> = {
@@ -7,14 +9,16 @@ export const AGENT_LABELS: Record<AgentName, string> = {
 export interface PlanStep { agent: AgentName; task: string; status: 'pending' | 'running' | 'done' | 'failed'; ops: string[] }
 /** A shot the plan recommends, in order. */
 export interface PlanShot { assetId: string; start: number; end: number; why: string }
-export interface EditPlan { summary: string; steps: PlanStep[]; styleId?: string | null; seconds?: number | null; shots?: PlanShot[]; /** What was asked for that this app cannot do. */ limits?: string[]; /** What the user changed before approving, and the shots they took out. */ changes?: string[]; leftOut?: PlanShot[] }
+export interface EditPlan { summary: string; steps: PlanStep[]; styleId?: string | null; seconds?: number | null; shots?: PlanShot[]; /** What was asked for that this app cannot do. */ limits?: string[]; /** What the user changed before approving, and the shots they took out. */ changes?: string[]; leftOut?: PlanShot[];
+  /** The creative idea, the story from hook to ending, and other openings that would work. */ direction?: string; story?: string; hooks?: string[];
+  /** Second by second: picture, text and sound. */ table?: TableRow[]; /** Only this part of the video may change. */ scope?: { from: number; to: number } | null }
 /** always: approve every change. plan: approve plans for bigger edits, small ones apply at once. never: everything applies at once. */
 export type Approval = 'always' | 'plan' | 'never';
-export interface UserSettings { autoApply?: boolean; approval?: Approval; analyseUploads?: boolean }
+export interface UserSettings { autoApply?: boolean; approval?: Approval; analyseUploads?: boolean; /** Look at the finished file with AI after each export. */ checkExports?: boolean; /** Ask about missing details before a bigger edit. */ askFirst?: boolean }
 export const approvalOf = (s: UserSettings | undefined): Approval => s?.approval ?? (s?.autoApply ? 'never' : 'plan');
 export interface ChatMessage {
   id: string; role: 'user' | 'assistant'; text: string; createdAt: string;
-  plan?: EditPlan; draft?: Timeline | null; state?: 'working' | 'planned' | 'proposed' | 'applied' | 'discarded' | 'failed' | 'answered'; model?: string;
+  /** What the user asked for, kept while questions or directions are open. */ request?: string; plan?: EditPlan; questions?: Question[]; directions?: Direction[]; draft?: Timeline | null; /** asking: waiting for answers. choosing: waiting for a creative direction. */ state?: 'asking' | 'choosing' | 'working' | 'planned' | 'proposed' | 'applied' | 'discarded' | 'failed' | 'answered'; model?: string;
 }
 export interface QualityCheck { name: string; status: 'pass' | 'warn' | 'fail'; detail: string }
 export interface RenderJob {
@@ -30,5 +34,6 @@ export type ServerEvent =
   | { type: 'asset'; asset: unknown; projectId: string | null }
   | { type: 'prepared'; assetId: string; key: string; copy: PreparedCopy }
   | { type: 'job'; job: RenderJob }
+  | { type: 'project'; projectId: string; brief: Brief; guideId: string | null; guides: StyleGuide[] }
   | { type: 'chat'; projectId: string; message: ChatMessage }
   | { type: 'timeline'; projectId: string; revision: number; timeline: Timeline; canUndo: boolean; canRedo: boolean; label: string };
