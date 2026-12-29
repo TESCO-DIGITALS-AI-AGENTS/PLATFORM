@@ -1,0 +1,4 @@
+# Footage, previews and finished videos stay on this computer, not in git.
+projects/*
+!projects/.gitkeep
+.cache/
