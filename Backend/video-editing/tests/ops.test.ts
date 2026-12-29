@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { type Asset, type Timeline, DEFAULT_BRAND, OPS, STYLES, TEMPLATES, applyOp, emptyTimeline, layout, placeCues, placedBeats, resolveGrade, applyGrade, clipTimeToSource, sourceToClipTime, zTimeline } from '@ave/shared';
+import { type Asset, type Timeline, DEFAULT_BRAND, OPS, STYLES, TEMPLATES, applyOp, emptyTimeline, layout, placeCues, reviewLayout, reshape, placedBeats, resolveGrade, applyGrade, clipTimeToSource, sourceToClipTime, zTimeline } from '@ave/shared';
 import { z } from 'zod';
 
 const scene = (index: number, start: number, end: number, score: number, flags: any[] = []) => ({ index, start, end, thumb: '', motion: 0.4, sharpness: 0.6, brightness: 0.5, loudness: 0.4, score, flags, highlight: score > 0.8, focusX: 0.4, focusY: 0.5 });
@@ -71,4 +71,27 @@ test('neutral grade leaves colour alone; noir removes it', () => {
   const g = emptyTimeline(); const c = run(g, ['add_clip', { assetId: 'v', start: 0, end: 2 }]).clips[0].grade;
   applyGrade(resolveGrade(c), [0.2, 0.5, 0.8]).forEach((v, i) => near(v, [0.2, 0.5, 0.8][i], 1e-6));
   const [r, gg, b] = applyGrade(resolveGrade({ ...c, preset: 'noir' }), [0.9, 0.2, 0.1]); near(r, gg, 1e-6); near(gg, b, 1e-6);
+});
+
+const said = (list: [string, number, number][]) => ({ language: 'en', segments: [{ start: list[0][1], end: list.at(-1)![2], text: list.map((w) => w[0]).join(' '), words: list.map(([t, s, e]) => ({ t, s, e })) }] });
+test('removing weak footage keeps a sentence whole, and drops one spoken only over the weak part', () => {
+  const go = (words: [string, number, number][], extra: [string, any][] = []) => { const a = mk({ analysis: an([scene(0, 0, 7, 0.5), scene(1, 7, 10, 0.1, ['black']), scene(2, 10, 20, 0.9)]), transcript: said(words), duration: 20 }); return [['add_clip', { assetId: 'v', start: 0, end: 20 }] as [string, any], ...extra, ['remove_unwanted', {}] as [string, any]].reduce((r, [n, i]) => applyOp(r.timeline, n, i, { ...ctx, assets: [a] }), { timeline: emptyTimeline(), message: '' } as any); };
+  const r = go([['One.', 1, 2], ['This', 6, 6.4], ['is', 6.5, 7.4], ['it.', 7.6, 8.5], ['Next.', 12, 13]]);
+  assert.equal(r.timeline.clips.length, 2); near(r.timeline.clips[0].end, 8.62); near(r.timeline.clips[1].start, 10); assert.match(r.message, /someone is speaking/);
+  const shots = go([['This', 6, 6.4], ['is', 6.5, 7.4], ['a', 7.6, 8.5], ['reveal.', 9, 10.6]], [['split_clip', { at: 7 }], ['split_clip', { at: 10 }]]); assert.equal(shots.timeline.clips.length, 3, 'also when the footage is already split into shots');
+  const over = go([['One.', 1, 2], ['Gone.', 7.5, 9], ['Next.', 12, 13]]); near(over.timeline.clips[0].end, 7); assert.doesNotMatch(over.message, /speaking/);
+  near(go([['This', 6, 7.4], ['is.', 7.6, 8.5]], [['set_clip_audio', { clips: 'all', volume: 0 }]]).timeline.clips[0].end, 7);
+});
+test('captions: a line across a cut stays whole, scraps of a line do not flash by', () => {
+  const a = mk({ transcript: said([['Every', 3.3, 3.6], ['jacket', 3.7, 4.2], ['is', 4.3, 4.6]]) }), c = { ...ctx, assets: [a] }, go = (...o: [string, any][]) => o.reduce((x, [n, i]) => applyOp(x, n, i, c).timeline, emptyTimeline());
+  const whole = go(['add_clip', { assetId: 'v', start: 0, end: 4 }], ['add_clip', { assetId: 'v', start: 4, end: 8 }], ['set_subtitles', { enabled: true }]); assert.deepEqual(placeCues(whole).map((x) => x.text), ['Every jacket is']); near(placeCues(whole)[0].end, 4.6);
+  assert.equal(placeCues(go(['add_clip', { assetId: 'v', start: 4.35, end: 8 }], ['set_subtitles', { enabled: true }])).length, 0);
+  const apart = go(['add_clip', { assetId: 'v', start: 0, end: 4 }], ['add_clip', { assetId: 'v', start: 12, end: 14 }], ['set_subtitles', { enabled: true }]); assert.deepEqual(placeCues(apart).map((x) => x.text), ['Every jacket']);
+  const typed = go(['add_clip', { assetId: 'v', start: 0, end: 8 }], ['add_cue', { start: 1, end: 1.2, text: 'Hey' }]); assert.equal(placeCues(typed).length, 1);
+});
+test('changing the shape moves titles and captions to where they fit, and keeps their order', () => {
+  const base = run(emptyTimeline(1920, 1080), ['add_clip', { assetId: 'v', start: 10, end: 20 }], ['set_subtitles', { enabled: true }], ['add_text', { text: 'THE NEW COLLECTION', start: 0, duration: 3, y: 0.3, size: 0.11, font: 'Anton' }], ['add_text', { text: 'Made by hand', start: 0, duration: 3, y: 0.8, size: 0.08 }], ['add_text', { text: 'Only this week', start: 0, duration: 3, y: 0.92, size: 0.05 }], ['add_text', { text: 'Corner', start: 0, duration: 3, x: 0.88, y: 0.1, size: 0.05 }]);
+  for (const f of ['reel', 'post', 'facebook']) { const t = run(base, ['set_format', { format: f }]); assert.deepEqual(reviewLayout(t).filter((x) => x.kind !== 'end'), [], f); assert.ok(t.texts[1].y < t.texts[2].y, f); }
+  const same = structuredClone(base); reshape(same, 1280, 720); assert.deepEqual(same.texts, base.texts);
+  assert.equal(run(base, ['set_format', { format: 'reel' }], ['set_format', { format: 'youtube' }]).subtitles.y, base.subtitles.y);
 });

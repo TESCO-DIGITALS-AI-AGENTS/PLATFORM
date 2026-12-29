@@ -94,7 +94,7 @@ export interface PlacedCue { id: string; key: string; start: number; end: number
 
 /** Subtitle cues placed on the timeline, following clips and voiceovers wherever they were moved. */
 export function placeCues(t: Timeline, lay: Layout = layout(t)): PlacedCue[] {
-  const out: PlacedCue[] = [];
+  let out: PlacedCue[] = []; const part = new Set<PlacedCue>(), manual = new Set<PlacedCue>();
   const push = (cue: Cue, key: string, map: (s: number) => number, lo: number, hi: number) => {
     const s = Math.max(cue.start, lo), e = Math.min(cue.end, hi);
     if (e - s < 0.12) return;
@@ -105,13 +105,21 @@ export function placeCues(t: Timeline, lay: Layout = layout(t)): PlacedCue[] {
       if (!words.length) return;
       text = words.map((w) => w.t).join(' ');
     }
-    out.push({ id: cue.id, key, start: map(s), end: map(e), text, words: words.map((w) => ({ t: w.t, s: map(Math.max(w.s, s)), e: map(Math.min(w.e, e)) })) });
+    const c: PlacedCue = { id: cue.id, key, start: map(s), end: map(e), text, words: words.map((w) => ({ t: w.t, s: map(Math.max(w.s, s)), e: map(Math.min(w.e, e)) })) };
+    if (text !== cue.text) part.add(c); if (!cue.assetId) manual.add(c); out.push(c);
   };
   for (const cue of t.subtitles.cues) {
     if (!cue.assetId) { push(cue, cue.id, (s) => s, 0, lay.duration); continue; }
+    const first = out.length; let last: { end: number; to: number } | null = null;
     for (const p of lay.clips) {
       if (p.clip.kind !== 'video' || p.clip.assetId !== cue.assetId || p.clip.volume === 0 || p.clip.reverse) continue;
       push(cue, `${cue.id}:${p.clip.id}`, (s) => p.from / t.fps + sourceToClipTime(p.clip, s), p.clip.start, p.clip.end);
+      // One line spoken across a cut that leaves nothing out stays one line.
+      const now = out.at(-1), before = out.at(-2);
+      if (out.length > first + 1 && now!.key.endsWith(`:${p.clip.id}`) && last && Math.abs(last.end - p.clip.start) < 0.05 && last.to === p.from + p.overlap) {
+        out.pop(); before!.start = Math.min(before!.start, now!.start); before!.end = Math.max(before!.end, now!.end); before!.words = [...before!.words, ...now!.words]; const all = before!.words.length === cue.words.length; before!.text = all ? cue.text : before!.words.map((w) => w.t).join(' '); if (all) part.delete(before!); part.delete(now!);
+      }
+      last = { end: p.clip.end, to: p.from + p.frames };
     }
     for (const a of t.audio) {
       if (a.assetId !== cue.assetId || a.kind === 'music') continue;
@@ -119,6 +127,8 @@ export function placeCues(t: Timeline, lay: Layout = layout(t)): PlacedCue[] {
     }
   }
   out.sort((a, b) => a.start - b.start);
+  // A cut can leave a scrap of a line, such as its last word, that would only flash by.
+  out = out.filter((c, i) => { const seen = Math.min(c.end, out[i + 1]?.start ?? Infinity) - c.start; return manual.has(c) || seen >= 0.3 || !(part.has(c) || seen < (c.end - c.start) * 0.6); });
   for (let i = 0; i + 1 < out.length; i++) {
     if (out[i].end > out[i + 1].start) {
       out[i].end = Math.max(out[i].start + 0.05, out[i + 1].start);

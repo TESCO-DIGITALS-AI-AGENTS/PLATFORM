@@ -3,6 +3,7 @@ import path from 'node:path';
 import {
   type Asset, type Clip, type ExportSettings, type Matrix, type Overlay, type PlacedClip, type Timeline, blurArea, blurSigma, hasKeys, chromaKey, clipDuration, clipPose, cropPosition, hexRgb, isAudioOnly, isIdentity,
   layerBox, layerOrder, layerPose, layout, mul, needsCutout, prepKey, resolveGrade, sourceOf, speedSteps, transitionAt, videoPrep, zTimeline,
+  reshape,
 } from '@ave/shared';
 import { type ComposeLayer, type FramePose, MEZZ, type Source, TO_RGB, TO_VIDEO, compose } from './compose';
 import { type Layer, closeGraphics, imageData, renderCard, renderSubtitles, renderTitles } from './graphics';
@@ -167,7 +168,8 @@ export interface RenderResult { duration: number; width: number; height: number;
 /** Rendering Agent: turn a timeline into a finished file. */
 export async function renderTimeline(r: RenderInput): Promise<RenderResult> {
   // Parsing fills in settings that did not exist when an older project was saved.
-  const t: Timeline = { ...zTimeline.parse(r.timeline), width: r.settings.width, height: r.settings.height, fps: r.settings.fps }, audioOnly = isAudioOnly(r.settings);
+  const t: Timeline = { ...zTimeline.parse(r.timeline), fps: r.settings.fps }, audioOnly = isAudioOnly(r.settings);
+  if (audioOnly) Object.assign(t, { width: r.settings.width, height: r.settings.height }); else reshape(t, r.settings.width, r.settings.height);
   if (!t.clips.length) throw new MediaError('The timeline is empty. Add some footage first.');
   const lay = layout(t), { fps, width: W, height: H } = t;
   const total = r.settings.maxDuration ? Math.min(lay.totalFrames, Math.max(1, Math.round(r.settings.maxDuration * fps))) : lay.totalFrames, seconds = total / fps;

@@ -59,6 +59,15 @@ export function audioGain(a: AudioItem, speech: Range[]): (s: number) => number 
 }
 type Spoken = Pick<Asset, 'id' | 'hasAudio' | 'analysis' | 'transcript'>;
 export const speechIn = (a: Spoken): [number, number][] => a.analysis?.speech ?? a.transcript?.segments.map((s) => [s.start, s.end] as [number, number]) ?? [];
+/** Sentences in the source: from the written words, or stretches of voice when the speech has not been written down. */
+export function sentencesIn(a: Spoken): [number, number][] {
+  const out: [number, number][] = []; if (!a.transcript?.segments.length) return speechIn(a);
+  for (const g of a.transcript.segments) {
+    if (!g.words.length) { out.push([g.start, g.end]); continue; }
+    let from = g.words[0].s; g.words.forEach((w, i) => { const next = g.words[i + 1]; if (!next || /[.!?…。？！]["'”’)]*$/.test(w.t.trim()) || next.s - w.e > 1) { out.push([from, w.e]); if (next) from = next.s; } });
+  }
+  return out;
+}
 export function speechRanges(t: Timeline, assets: Spoken[], lay: Layout = layout(t)): Range[] {
   const get = new Map(assets.map((a) => [a.id, a])), out: Range[] = [];
   const add = (id: string | null, from: number, to: number, map: (s: number) => number) => {

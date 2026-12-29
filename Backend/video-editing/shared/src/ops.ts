@@ -3,7 +3,8 @@ import type { Asset, BrandKit } from './assets';
 import { buildSequence, fitDuration, styleClips, syncToBeats } from './autoEdit';
 import { pictureToFrame, scaleKeys, sliceKeys } from './fx';
 import { clipDuration, clipTimeToSource, layout, placeCues, sourceToClipTime, speedSteps } from './layout';
-import { findRepeats } from './prepared';
+import { findRepeats, sentencesIn } from './prepared';
+import { reshape } from './safe';
 import { STYLE_IDS, styleById } from './styles';
 import {
   type AudioItem, BLENDS, CARD_STYLES, type Clip, EASES, EFFECTS, type EffectItem, FONTS, FORMATS, GRADES, KEY_PROPS, KEY_RANGE, type Key, type Keys, MOTIONS, OVERLAY_ANIMATIONS, type Overlay, RAMPS, SHAPES, SUBTITLE_STYLES, TEXT_ANIMATIONS, type TextItem, TRANSITIONS,
@@ -303,13 +304,29 @@ export const OPS = {
     if (keys.length) it.x.keys[i.property] = keys; else delete it.x.keys[i.property];
     return keys.length ? `Set ${count(keys.length, 'keyframe')} for ${i.property}` : `Removed the ${i.property} keyframes`;
   }),
-  remove_unwanted: op('scene', 'Remove unnecessary footage from the current timeline without rebuilding it: black, blurry, shaky, too dark or overexposed shots, accidental footage, repeated shots and, if asked, long pauses in speech.', z.object({ weak: z.boolean().optional().describe('Remove weak and accidental shots. Default true'), repeats: z.boolean().optional().describe('Remove repeated shots. Default true'), pauses: z.boolean().optional().describe('Also cut silent pauses. Only for footage of someone speaking'), fillers: z.boolean().optional().describe('Also cut hesitation sounds such as "um" and "uh". Needs the speech transcript'), minPause: z.number().min(0.4).max(10).optional().describe('Shortest pause to cut, in seconds. Default 1') }), (t, i, ctx) => {
-    const again = new Set(i.repeats === false ? [] : findRepeats(ctx.assets.filter((a) => t.clips.some((c) => c.assetId === a.id))).map((r) => `${r.assetId}/${r.scene}`)), min = i.minPause ?? 1, why: string[] = [];
+  remove_unwanted: op('scene', 'Remove unnecessary footage from the current timeline without rebuilding it: black, blurry, shaky, too dark or overexposed shots, accidental footage, repeated shots and, if asked, long pauses in speech. A sentence that runs into a bad shot is kept whole, with the picture under it.', z.object({ weak: z.boolean().optional().describe('Remove weak and accidental shots. Default true'), repeats: z.boolean().optional().describe('Remove repeated shots. Default true'), pauses: z.boolean().optional().describe('Also cut silent pauses. Only for footage of someone speaking'), fillers: z.boolean().optional().describe('Also cut hesitation sounds such as "um" and "uh". Needs the speech transcript'), minPause: z.number().min(0.4).max(10).optional().describe('Shortest pause to cut, in seconds. Default 1') }), (t, i, ctx) => {
+    const again = new Set(i.repeats === false ? [] : findRepeats(ctx.assets.filter((a) => t.clips.some((c) => c.assetId === a.id))).map((r) => `${r.assetId}/${r.scene}`)), min = i.minPause ?? 1, why: string[] = []; let spoken = 0;
     const next: Clip[] = []; if (i.fillers && !ctx.assets.some((a) => a.transcript && t.clips.some((c) => c.assetId === a.id))) fail('The speech in this footage has not been written down yet, so hesitation sounds cannot be found. Transcribe it first.');
     for (const c of t.clips) {
       const a = ctx.assets.find((x) => x.id === c.assetId); if (c.kind !== 'video' || held.has(c.id) || !a?.analysis) { next.push(c); continue; }
       const bad: [number, number, string][] = [];
       for (const s of a.analysis.scenes) { const f = i.weak === false ? '' : s.unwanted || s.flags.filter((x) => x !== 'static' && x !== 'too_short').join(' and '); if (f) bad.push([s.start, s.end, f]); else if (again.has(`${a.id}/${s.index}`)) bad.push([s.start, s.end, 'repeated']); }
+      // Speech that lies completely in the bad footage goes with it. A sentence that only runs into it would be cut in half, so that part stays.
+      if (c.volume > 0 && !c.reverse && a.hasAudio && bad.length) {
+        const runs: [number, number][] = []; for (const [s, e] of [...bad].sort((x, y) => x[0] - y[0])) { const l = runs.at(-1); if (l && s - l[1] < 0.05) l[1] = Math.max(l[1], e); else runs.push([s, e]); }
+        // Footage already split into shots still plays as one: a sentence can carry on into the next clip.
+        let lo = c.start, hi = c.end; const n = t.clips.indexOf(c), joins = (x: Clip | undefined): x is Clip => !!x && x.assetId === c.assetId && x.volume > 0 && !x.reverse;
+        for (let k = n - 1, x = t.clips[k]; joins(x) && Math.abs(x.end - lo) < 0.05; x = t.clips[--k]) lo = x.start;
+        for (let k = n + 1, x = t.clips[k]; joins(x) && Math.abs(x.start - hi) < 0.05; x = t.clips[++k]) hi = x.end;
+        const cutUp = sentencesIn(a).map(([s, e]) => [Math.max(s, lo), Math.min(e, hi)]).filter(([s, e]) => e - s > 0.1 && runs.some(([x, y]) => Math.min(e, y) - Math.max(s, x) > 0.1) && !runs.some(([x, y]) => s >= x - 0.1 && e <= y + 0.1));
+        for (const [s0, e0] of cutUp) {
+          const s = s0 - 0.08, e = e0 + 0.12;
+          for (const b of bad.splice(0)) {
+            const both = Math.min(e, b[1]) - Math.max(s, b[0]); if (both <= 0) { bad.push(b); continue; } spoken += Math.max(0, Math.min(e, b[1], c.end) - Math.max(s, b[0], c.start));
+            for (const [x, y] of [[b[0], s], [e, b[1]]]) if (y - x >= 0.3) bad.push([x, y, b[2]]);
+          }
+        }
+      }
       if (i.pauses) for (const [s, e] of a.analysis.silences) if (e - s >= min) bad.push([s + 0.15, e - 0.15, 'pause']);
       if (i.fillers) for (const w of a.transcript?.segments.flatMap((s) => s.words) ?? []) if (FILLER.test(w.t.replace(/[^\p{L}]/gu, ''))) bad.push([w.s, w.e, `"${w.t.replace(/[^\p{L}]/gu, '').toLowerCase()}"`]);
       bad.sort((x, y) => x[0] - y[0]);
@@ -320,9 +337,10 @@ export const OPS = {
       const parts = c.reverse ? keep.reverse() : keep;
       parts.forEach(([s, e], k) => next.push({ ...structuredClone(c), id: k ? uid('clip') : c.id, start: s, end: e, keys: sliceKeys(c.keys, sourceToClipTime(c, c.reverse ? e : s), sourceToClipTime(c, c.reverse ? s : e)), ...(k ? { transition: { type: 'cut' as const, duration: 0 }, fadeIn: 0 } : {}), ...(k < parts.length - 1 ? { fadeOut: 0 } : {}) }));
     }
-    if (!why.length) return 'Found nothing to remove: none of what was looked for is in this edit';
+    const kept = spoken > 0.05 ? `Kept ${n1(spoken)}s of weak or repeated footage because someone is speaking over it. Cover it with another shot or a photo on a layer` : '';
+    if (!why.length) return kept || 'Found nothing to remove: none of what was looked for is in this edit';
     if (!next.some((c) => c.kind !== 'card')) fail('Every shot in this edit is weak or repeated, so removing them would leave nothing.');
-    t.clips = next; return `Removed ${why.length > 6 ? `${why.slice(0, 6).join(', ')} and ${why.length - 6} more` : why.join(', ')}`;
+    t.clips = next; return `Removed ${why.length > 6 ? `${why.slice(0, 6).join(', ')} and ${why.length - 6} more` : why.join(', ')}${kept && `. ${kept}`}`;
   }),
   remove_items: op('scene', 'Delete any mix of clips, layers, texts and audio items.', z.object({ ids: z.array(z.string()).min(1) }), (t, i) => {
     i.ids.forEach((id) => item(t, id)); const gone = new Set(i.ids), rest = <T extends { id: string }>(l: T[]) => l.filter((x) => !gone.has(x.id));
@@ -363,9 +381,9 @@ export const OPS = {
     else { const other = used[at + (i.to === 'forward' ? 1 : -1)]; if (other === undefined) o.track = Math.min(9, Math.max(0, o.track + (i.to === 'forward' ? 1 : -1))); else { const was = o.track; for (const x of t.overlays) if (x.track === other) x.track = was; o.track = other; } }
     return `Moved the layer to track ${o.track + 1}`;
   }),
-  set_format: op('scene', 'Change the frame shape. Footage is reframed around its subject.', z.object({ format: z.enum(Object.keys(FORMATS) as [keyof typeof FORMATS]).optional(), width: z.number().int().min(64).max(4096).optional(), height: z.number().int().min(64).max(4096).optional(), fps: z.number().min(10).max(60).optional() }), (t, i) => {
+  set_format: op('scene', 'Change the frame shape. Footage is reframed around its subject, and titles and captions are resized and moved to fit.', z.object({ format: z.enum(Object.keys(FORMATS) as [keyof typeof FORMATS]).optional(), width: z.number().int().min(64).max(4096).optional(), height: z.number().int().min(64).max(4096).optional(), fps: z.number().min(10).max(60).optional() }), (t, i) => {
     const f = i.format ? FORMATS[i.format] : null;
-    t.width = Math.round((i.width ?? f?.width ?? t.width) / 2) * 2; t.height = Math.round((i.height ?? f?.height ?? t.height) / 2) * 2; t.fps = i.fps ?? t.fps;
+    reshape(t, Math.round((i.width ?? f?.width ?? t.width) / 2) * 2, Math.round((i.height ?? f?.height ?? t.height) / 2) * 2, held); t.fps = i.fps ?? t.fps;
     return `Set format to ${t.width}×${t.height} at ${t.fps} fps`;
   }),
   apply_style: op('scene', 'Apply a predefined editing style (grade, motion, transitions, slow motion, letterbox, text look) to the current shots without changing which shots are used.', z.object({ styleId: z.enum(STYLE_IDS) }), (t, i) => {
