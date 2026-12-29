@@ -98,5 +98,7 @@ export async function transcribe(file: string, workDir: string, language: string
     return { language: r.language, segments: r.segments };
   } finally { await fs.rm(wav, { force: true }); }
 }
+/** Make an MP3 of a file's sound. Sound that is already MP3, as in most .mpeg voice notes, is moved over without losing quality. */
+export const toMp3 = (file: string, out: string, codec: string, o: RunOptions = {}) => ffmpeg(['-i', file, '-map', '0:a:0', '-vn', ...(codec === 'mp3' ? ['-c:a', 'copy'] : ['-c:a', 'libmp3lame', '-q:a', '1']), '-f', 'mp3', out], o);
 /** Save the sound of a video as its own file. */
 export const extractAudio = (file: string, out: string) => ffmpeg(['-i', file, '-map', '0:a:0', '-vn', ...(out.endsWith('.wav') ? ['-c:a', 'pcm_s16le'] : ['-c:a', 'libmp3lame', '-q:a', '1']), out]);

@@ -2,14 +2,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { type Usage, aiConfigured, describeScenes } from '@ave/agents';
 import type { Asset } from '@ave/shared';
-import { ingest, probe, transcribe } from '@ave/video-engine';
+import { type Probe, ingest, probe, toMp3, transcribe } from '@ave/video-engine';
 import { config } from '../config';
 import { AssetModel, type AssetDoc, type Doc, User } from '../models';
 import { send } from './events';
 import { Queue } from './queue';
 import { backUp, cloudEnabled, ensureLocal, local, removeTree } from './storage';
 
-export const FORMATS = { video: ['mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v'], audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'weba'], image: ['jpg', 'jpeg', 'png', 'webp'] };
+export const FORMATS = { video: ['mp4', 'mov', 'avi', 'mkv', 'webm', 'm4v'], audio: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'weba', 'mpeg'], image: ['jpg', 'jpeg', 'png', 'webp'] };
 export const kindOf = (ext: string) => (Object.keys(FORMATS) as (keyof typeof FORMATS)[]).find((k) => FORMATS[k].includes(ext));
 const queue = new Queue(1);
 type A = Doc<AssetDoc>;
@@ -30,12 +30,25 @@ export const showStage = (a: A, stage: string, progress: number) => { a.stage = 
 let whenReady: (a: A) => Promise<void> = async () => {};
 export const onAssetReady = (fn: typeof whenReady) => { whenReady = fn; };
 
+/** Phones and WhatsApp save sound as .mpeg. Replace such an upload with an MP3, so everything after this works with a common file. */
+async function mpegToMp3(a: A, file: string, info: Probe, signal: AbortSignal): Promise<string> {
+  if (!info.hasAudio) throw Object.assign(new Error('This MPEG file has no sound in it.'), { name: 'MediaError' });
+  if (info.kind === 'video' && !['music', 'sfx', 'voiceover'].includes(a.role)) throw Object.assign(new Error('This MPEG file is a video. Convert it to MP4 and upload it again.'), { name: 'MediaError' });
+  showStage(a, 'Converting to MP3', 0);
+  const key = a.key.replace(/\.mpeg$/i, '.mp3'), to = local(key), tmp = `${to}.part`;
+  await toMp3(file, tmp, info.audioCodec, { signal }); await fs.rename(tmp, to);
+  a.key = key; a.ext = 'mp3'; a.name = a.name.replace(/\.mpeg$/i, '.mp3'); await a.save();
+  await fs.chmod(file, 0o666).catch(() => {}); await fs.rm(file, { force: true }).catch(() => {});
+  return to;
+}
+
 export function process(assetId: string, later = false) {
   queue.add(assetId, async (signal) => {
     const a = await AssetModel.findById(assetId); if (!a) return;
     try {
       a.attempts++; a.status = 'processing'; a.error = undefined; a.stage = 'Reading the file'; a.progress = 0; await a.save(); tell(a);
-      const file = await originalPath(a), info = await probe(file);
+      let file = await originalPath(a), info = await probe(file);
+      if (a.ext === 'mpeg') { file = await mpegToMp3(a, file, info, signal); info = await probe(file); }
       if (info.kind !== a.kind && !(info.kind === 'audio' && a.kind === 'video')) throw Object.assign(new Error(`This file contains ${info.kind === 'image' ? 'a picture' : info.kind}, which does not match its name.`), { name: 'MediaError' });
       if (a.role === 'reference' && info.kind !== 'video') throw Object.assign(new Error('This file has no picture, so it cannot be used as a reference video.'), { name: 'MediaError' });
       if (info.kind === 'audio' && a.kind === 'video') { a.kind = 'audio'; if (a.role === 'footage') a.role = 'voiceover'; }

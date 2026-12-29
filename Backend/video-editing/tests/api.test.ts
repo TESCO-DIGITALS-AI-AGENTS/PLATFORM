@@ -5,7 +5,7 @@ import fs from 'node:fs'; import path from 'node:path';
 import { after, before, test } from 'node:test';
 import mongoose from 'mongoose';
 import { WebSocket } from 'ws';
-import { ROOT, probe } from '@ave/video-engine';
+import { ROOT, ffmpeg, probe } from '@ave/video-engine';
 import { makeMedia } from './make-media';
 
 const PORT = 4177, BASE = `http://127.0.0.1:${PORT}`, DIR = path.join(ROOT, 'tests/output/api'), DB = 'mongodb://127.0.0.1:27017/ai_video_editor_test';
@@ -64,6 +64,19 @@ test('uploads: unsupported files refused, resumes after a break, original kept b
   assert.equal((await b.raw('GET', s.url)).status, 404, 'other people cannot open it');
   assert.ok(a.events.some((e) => e.type === 'asset' && e.asset.stage) && a.events.some((e) => e.type === 'timeline'), 'progress arrives live');
   const mp3 = await a.raw('GET', `/api/assets/${vid}/audio`); assert.equal(mp3.status, 200); assert.ok((await mp3.arrayBuffer()).byteLength > 10_000);
+});
+test('an .mpeg voice note is converted to MP3', async () => {
+  const src = path.join(M, 'speech.wav'), make = async (n: string, args: string[]) => { const f = path.join(DIR, n); await ffmpeg([...args, f]); return f; };
+  const ready = (id: string) => until(async () => (await a.call('GET', '/api/library')).find((y: any) => y.id === id && y.status !== 'processing'));
+  // MP3 sound under an .mpeg name (WhatsApp), MP2 sound, and a real MPEG video used for its sound.
+  const files = [await make('WhatsApp Audio 1.mpeg', ['-i', src, '-c:a', 'libmp3lame', '-f', 'mp3']), await make('mp2.mpeg', ['-i', src, '-c:a', 'mp2', '-f', 'mp2']), await make('film.mpeg', ['-i', path.join(M, 'clip.mov'), '-c:v', 'mpeg2video', '-c:a', 'mp2', '-f', 'mpeg'])];
+  for (const f of files) {
+    const x = await ready((await a.upload(f, { projectId: null, role: 'voiceover' })).id); assert.equal(x.status, 'ready', x.error); assert.equal(x.kind, 'audio'); assert.equal(x.name, path.basename(f).replace('.mpeg', '.mp3'));
+    const out = path.join(DIR, 'converted.bin'); fs.writeFileSync(out, Buffer.from(await (await a.raw('GET', x.url)).arrayBuffer())); const p = await probe(out); assert.deepEqual([p.format, p.audioCodec, p.kind], ['mp3', 'mp3', 'audio']); assert.ok(Math.abs(p.duration - (await probe(f)).duration) < 0.3);
+    const dir = path.join(DIR, 'storage'), left = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((n) => n.includes(x.id) && /original/.test(n)); assert.deepEqual(left.map((n) => path.basename(n)), ['original.mp3']);
+    await a.call('DELETE', `/api/assets/${x.id}`);
+  }
+  const v = await ready((await a.upload(files[2], { projectId: null, role: 'footage' })).id); assert.equal(v.status, 'failed'); assert.match(v.error, /MP4/); await a.call('DELETE', `/api/assets/${v.id}`);
 });
 test('a damaged file fails with a clear message', async () => {
   const f = path.join(DIR, 'broken.mp4'); fs.writeFileSync(f, Buffer.alloc(5000, 7)); const x = await a.upload(f, { projectId: pid });
