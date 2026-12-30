@@ -1,0 +1,32 @@
+import { Link2 } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Badge, Button, Card, CopyButton, Field, Input, Loading, Note, Page, Problem, Textarea } from '../../components/ui';
+import { api, BASE, day } from '../../lib/api';
+import { useApp } from '../../lib/app';
+import { useHome, useReturn, type Profile } from '../../lib/linkedin';
+
+const framed = window.self !== window.top;
+const F: [keyof Profile, string, string, boolean, string?][] = [
+  ['name', 'Your name', '', false], ['industry', 'Industry', 'Steel construction', false], ['background', 'Professional background', 'Your role, years of experience and what you did before', true], ['company', 'Business', 'What it does, for whom and where', true],
+  ['audience', 'Target audience', 'Factory owners in Tamil Nadu planning a new shed', true], ['expertise', 'Areas of expertise', 'What people ask you about', true], ['objective', 'LinkedIn goal', 'Two enquiries a month from factory owners', false], ['language', 'Language', 'English', false],
+  ['style', 'Writing style', 'Direct, short sentences, a little humour', true], ['sample', 'A post you wrote yourself', '', true, 'The skills copy its tone, not its content.'],
+];
+export default function Setup() {
+  const h = useHome(), { say, fail } = useApp(), [q, setQ] = useSearchParams(), [f, set] = useState<Profile | null>(null), [busy, setBusy] = useState(''), [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null), c = h.data?.connection;
+  useEffect(() => { const r = q.get('linkedin'); if (r) { setNotice({ ok: r === 'connected', text: r === 'connected' ? 'LinkedIn is connected.' : q.get('message') ?? 'Connecting LinkedIn failed.' }); setQ({}, { replace: true }); } }, [q, setQ]);
+  useEffect(() => { if (h.data) set((x) => x ?? h.data!.profile); }, [h.data]);
+  useReturn(useCallback(() => { if (framed) h.reload(); }, [h.reload]));
+  if (h.error) return <Page title="LinkedIn Setup"><Problem error={h.error} retry={h.reload} /></Page>; if (!c || !f) return <Page title="LinkedIn Setup"><Loading /></Page>;
+  // LinkedIn refuses to load inside another page, so in the platform its sign-in opens in its own tab.
+  const connect = async () => { if (framed) { window.open(`${BASE}/api/linkedin/start`, '_blank', 'noopener'); say('Finish the LinkedIn sign-in in the new tab, then come back here.'); return; } setBusy('connect'); try { location.href = (await api('/linkedin/login')).url; } catch (e) { setBusy(''); fail(e); } };
+  return <Page title="LinkedIn Setup" note="All eleven skills use these details, so you do not have to repeat them.">
+    {notice && <Note tone={notice.ok ? 'good' : 'bad'}>{notice.text}</Note>}
+    <Card title="About you"><form className="space-y-4" onSubmit={async (e) => { e.preventDefault(); setBusy('save'); try { set(await api('/linkedin/profile', { method: 'PUT', body: f })); say('Saved.'); } catch (x) { fail(x); } finally { setBusy(''); } }}><div className="grid md:grid-cols-2 gap-4">{F.map(([k, label, ph, big, hint]) => <Field key={k} label={label} hint={hint}>{big ? <Textarea value={f[k]} placeholder={ph} onChange={(e) => set({ ...f, [k]: e.target.value })} /> : <Input value={f[k]} placeholder={ph} onChange={(e) => set({ ...f, [k]: e.target.value })} />}</Field>)}</div><Button type="submit" kind="primary" busy={busy === 'save'}>Save details</Button></form></Card>
+    <Card title={<span className="flex items-center gap-2"><Link2 size={18} />LinkedIn account</span>} note="Lets you publish approved posts with one click. Uses LinkedIn's official sign-in. Your password never comes here." actions={<Badge tone={c.live ? 'good' : 'warn'}>{c.live ? 'Connected' : c.connected ? 'Sign in again' : c.appReady ? 'Not connected' : 'Setup needed'}</Badge>}>
+      {!c.appReady ? <div className="space-y-3"><ol className="list-decimal pl-5 space-y-1"><li>Create an app at <a className="text-accent underline" href="https://www.linkedin.com/developers/apps" target="_blank" rel="noreferrer">linkedin.com/developers/apps</a>. LinkedIn asks for a company page.</li><li>Under Products add <b className="font-semibold">Share on LinkedIn</b> and <b className="font-semibold">Sign In with LinkedIn using OpenID Connect</b>.</li><li>Under Auth add the redirect address below, and copy the Client ID and Client Secret.</li><li>Put both in the server's <code className="bg-sunk rounded px-1">.env</code> file and restart the app:</li></ol><pre className="bg-sunk rounded-lg p-3 overflow-x-auto text-[13px]">LINKEDIN_CLIENT_ID=your client ID{'\n'}LINKEDIN_CLIENT_SECRET=your client secret</pre><Redirect uri={c.redirectUri} /><p className="text-soft">Until then everything else works. Copy an approved post and publish it on LinkedIn yourself.</p></div>
+        : <div className="space-y-3">{c.connected && <p>Signed in as <b className="font-semibold">{c.name || 'a LinkedIn member'}</b>{c.expiresAt && <span className="text-soft">, valid until {day(c.expiresAt, true)}. LinkedIn asks for a new sign-in after 60 days.</span>}</p>}{c.live && !c.canPost && <Note tone="warn">Permission to post is missing. Add "Share on LinkedIn" to your LinkedIn app, then connect again.</Note>}<div className="flex flex-wrap gap-2"><Button kind={c.live ? 'plain' : 'primary'} busy={busy === 'connect'} onClick={connect}>{c.connected ? 'Connect again' : 'Connect LinkedIn'}</Button>{c.connected && <Button kind="danger" busy={busy === 'off'} onClick={async () => { setBusy('off'); try { await api('/linkedin/disconnect', { body: {} }); h.reload(); } catch (e) { fail(e); } finally { setBusy(''); } }}>Disconnect</Button>}</div>{!c.connected && <Redirect uri={c.redirectUri} />}</div>}</Card>
+    <Card title="What this app will not do"><ul className="list-disc pl-5 space-y-1"><li>Publish anything you have not approved, or at a time you are not there.</li><li>Post comments, send invitations or like posts for you. LinkedIn can restrict accounts for automated engagement.</li><li>Copy pages from LinkedIn. You paste the posts and comments you want help with.</li><li>Read your results. LinkedIn shares those only with approved partners, so you enter them yourself.</li></ul></Card>
+  </Page>;
+}
+const Redirect = ({ uri }: { uri: string }) => <div><p className="text-[13px] font-medium">Redirect address for your LinkedIn app</p><div className="flex items-center gap-2"><code className="bg-sunk rounded px-2 py-1 break-all">{uri}</code><CopyButton text={uri} /></div></div>;

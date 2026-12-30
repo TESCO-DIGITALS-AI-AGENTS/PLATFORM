@@ -29,8 +29,8 @@
 }
 @media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; } }
 
-/* The whole menu fits the window: 250px is everything in the sidebar except its 13 rows. */
-:root { --nav-row: clamp(24px, calc((100dvh - 250px) / 13), 40px); --nav-icon: min(28px, calc(var(--nav-row) - 2px)); }
+/* The whole menu fits the window: 278px is everything in the sidebar except its 17 rows. */
+:root { --nav-row: clamp(24px, calc((100dvh - 278px) / 17), 40px); --nav-icon: min(28px, calc(var(--nav-row) - 2px)); }
 /* A very short or zoomed window can still be scrolled, without a visible bar. */
 .no-bar { scrollbar-width: none; }
 .no-bar::-webkit-scrollbar { display: none; }

@@ -10,6 +10,7 @@ import { config } from '../config';
 import { Action, Analysis, Chat, Connection, Draft, log, Log, Media, Report, Saved } from '../db';
 import { PRESETS, readRange } from '../lib/dates';
 import { bad, HttpError, missing } from '../lib/http';
+import { waitingLinkedIn } from '../linkedin/items';
 import { metaFor } from '../meta/client';
 import { describe, disconnect, metaReady, loginUrl, options, redirectUri, select } from '../meta/oauth';
 import { Audience, GOALS, Placements, PLACEMENTS, targeting, Plan } from '../meta/plan';
@@ -23,6 +24,7 @@ import { fileOf, LIMIT, mediaOf, saveMedia } from '../services/media';
 import { execute, OP_KEYS, reject, submit } from '../services/operations';
 import { buildReport, excel, fileName, pdf, reportOf } from '../services/reports';
 import { autopilot } from '../services/workers';
+import { linkedIn } from './linkedin';
 import fs from 'node:fs/promises';
 
 const parse = <S extends z.ZodType>(s: S, v: unknown): z.infer<S> => { const r = s.safeParse(v); if (!r.success) throw bad(r.error.issues.map((i) => `${i.path.join('.') || 'Request'}: ${i.message}`).join('; ')); return r.data; };
@@ -41,10 +43,13 @@ api.post('/auth/signout', async (req, res) => { await signOut(req, res); res.jso
 api.use(requireUser);
 const ai = rateLimit({ windowMs: 60e3, limit: config.testing ? 1000 : 20, keyGenerator: (req) => String(req.user._id), message: { error: 'That is a lot of AI requests in a minute. Wait a moment.' } });
 
+// ---- LinkedIn has its own sign-in and approval list. It works without Meta.
+api.use('/linkedin', linkedIn(ai));
+
 // ---- Settings and connections
 api.get('/status', async (req, res) => {
   const c = await Connection.findOne({ user: req.user._id });
-  res.json({ meta: { appReady: metaReady(), redirectUri: redirectUri(), version: config.meta.version, ...describe(c) }, claude: { ready: aiReady(), model: config.claude.model }, images: { ready: photoReady(), model: config.openai.model }, settings: req.user.settings, pending: await Action.countDocuments({ user: req.user._id, status: 'pending', expiresAt: { $gt: new Date() } }) });
+  res.json({ meta: { appReady: metaReady(), redirectUri: redirectUri(), version: config.meta.version, ...describe(c) }, claude: { ready: aiReady(), model: config.claude.model }, images: { ready: photoReady(), model: config.openai.model }, settings: req.user.settings, pending: (await Action.countDocuments({ user: req.user._id, status: 'pending', expiresAt: { $gt: new Date() } })) + (await waitingLinkedIn(req.user._id)) });
 });
 api.get('/meta/login', async (req, res) => { res.json({ url: await loginUrl(req.user._id) }); });
 api.get('/meta/options', async (req, res) => { res.json(await options(await metaFor(req.user._id))); });
@@ -71,7 +76,7 @@ api.get('/breakdown', async (req, res) => { const m = await metaFor(req.user._id
 // ---- Changes: preview first, approve second
 api.get('/actions', async (req, res) => { const pending = req.query.status === 'pending'; res.json(await Action.find({ user: req.user._id, ...(pending ? { status: 'pending', expiresAt: { $gt: new Date() } } : {}) }).sort({ _id: -1 }).limit(100).select('-guard')); });
 api.get('/actions/:id', async (req, res) => { const a = await Action.findOne({ _id: idOf(req), user: req.user._id }).select('-guard'); if (!a) throw missing(); res.json(a); });
-api.get('/pending', async (req, res) => { res.json({ count: await Action.countDocuments({ user: req.user._id, status: 'pending', expiresAt: { $gt: new Date() } }) }); });
+api.get('/pending', async (req, res) => { res.json({ count: (await Action.countDocuments({ user: req.user._id, status: 'pending', expiresAt: { $gt: new Date() } })) + (await waitingLinkedIn(req.user._id)) }); });
 api.post('/actions', async (req, res) => { const b = parse(z.object({ op: z.enum(OP_KEYS), params: z.unknown(), reason: text(1000).optional() }), req.body); res.json(await submit({ m: await metaFor(req.user._id), user: req.user }, { ...b, params: b.params, source: 'user' })); });
 api.post('/actions/:id/approve', async (req, res) => { res.json(await execute({ m: await metaFor(req.user._id), user: req.user }, idOf(req), 'user')); });
 api.post('/actions/:id/reject', async (req, res) => { res.json(await reject(req.user, idOf(req))); });

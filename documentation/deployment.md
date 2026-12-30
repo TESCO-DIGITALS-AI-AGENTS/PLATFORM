@@ -66,6 +66,7 @@ Your computer and Render then use the same databases. Once Render is live, do no
 | `MONGODB_URI` | The Atlas connection string |
 | `ANTHROPIC_API_KEY` | From `Backend/meta-ads-manager/.env`. All three agents use it |
 | `META_APP_ID`, `META_APP_SECRET` | From `Backend/meta-ads-manager/.env` |
+| `LINKEDIN_CLIENT_ID`, `LINKEDIN_CLIENT_SECRET` | Optional. See [connections.md](connections.md) |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_API_KEY` | From `Backend/seo-manager/.env` |
 
 4. In Render open Connect, then Outbound, and add those addresses in Atlas under Network Access. Then restart the service. Until this is done the service cannot reach the database and Render shows the deploy as failed.
@@ -83,6 +84,7 @@ Accounts and work were copied to Atlas on 25 December 2026, so sign in with the 
 Add these addresses, and keep the `localhost` ones:
 
 - Meta app, Valid OAuth Redirect URIs: `https://YOUR-SITE.vercel.app/meta-ads-manager/api/meta/callback`
+- LinkedIn app, Authorized redirect URLs: `https://YOUR-SITE.vercel.app/meta-ads-manager/api/linkedin/callback`
 - Google OAuth client, Authorised redirect URIs: `https://YOUR-SITE.vercel.app/seo-manager/api/google/callback`
 
 Then connect Facebook and Google again inside the online agents. This is needed because Render has its own `APP_SECRET`, which locks those connections.

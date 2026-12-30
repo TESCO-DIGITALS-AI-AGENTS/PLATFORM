@@ -1,6 +1,6 @@
 import { Bot, Image, PlugZap } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Badge, Button, Card, Check, CopyButton, Field, Input, Loading, Modal, Note, Page, Problem, Select } from '../components/ui';
 import { api, BASE, day, useApi } from '../lib/api';
 import { useApp, type Settings as S } from '../lib/app';
@@ -18,7 +18,7 @@ export default function Settings() {
     if (framed) { window.open(`${BASE}/api/meta/start`, '_blank', 'noopener'); say('Finish the Facebook sign-in in the new tab, then come back here.'); return; }
     setBusy('connect'); try { const { url } = await api('/meta/login'); location.href = url; } catch (e) { setBusy(''); fail(e); }
   };
-  return <Page title="Settings & Integrations" note="Three separate connections. Your keys stay on the server and are never sent to this page.">
+  return <Page title="Settings & Integrations" note={<>Three separate connections. Your keys stay on the server and are never sent to this page. LinkedIn is connected under <Link className="text-accent underline" to="/linkedin/setup">LinkedIn Setup</Link>.</>}>
     {notice && <Note tone={notice.ok ? 'good' : 'bad'}>{notice.text}</Note>}
     <Card title={<span className="flex items-center gap-2"><PlugZap size={18} />1. Meta account</span>} note="Lets this app read your results and manage your ads." actions={<Badge tone={m.connected ? (m.status === 'ok' ? 'good' : 'bad') : 'warn'}>{m.connected ? (m.status === 'ok' ? 'Connected' : 'Reconnect needed') : m.appReady ? 'Not connected' : 'Setup needed'}</Badge>}>
       {!m.appReady ? <div className="space-y-3"><p>Add your Meta app to the <code className="bg-sunk rounded px-1">.env</code> file, then restart the app:</p><pre className="bg-sunk rounded-lg p-3 overflow-x-auto text-[13px]">META_APP_ID=your app ID{'\n'}META_APP_SECRET=your app secret</pre><Redirect uri={m.redirectUri} /></div> : <div className="space-y-4">

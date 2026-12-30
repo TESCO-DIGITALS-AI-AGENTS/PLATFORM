@@ -28,6 +28,12 @@ export const config = {
     graph: testing ? env('META_GRAPH_BASE', 'https://graph.facebook.com') : 'https://graph.facebook.com',
   },
   claude: { key: env('ANTHROPIC_API_KEY'), model: env('CLAUDE_MODEL', 'claude-opus-5-6'), base: testing ? env('CLAUDE_TEST_BASE') : '' },
+  linkedin: {
+    clientId: env('LINKEDIN_CLIENT_ID'), clientSecret: env('LINKEDIN_CLIENT_SECRET'), version: env('LINKEDIN_API_VERSION', '202611'),
+    // The five reviewers of the Multi-Model Content Reviewer, in order: clarity, audience, authenticity, facts and risk, engagement.
+    reviewers: env('LINKEDIN_REVIEW_MODELS', 'claude-opus-5-6,claude-sonnet-5-6,claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5').split(',').map((s) => s.trim()).filter(Boolean),
+    login: testing ? env('LINKEDIN_TEST_BASE', 'https://www.linkedin.com') : 'https://www.linkedin.com', api: testing ? env('LINKEDIN_TEST_BASE', 'https://api.linkedin.com') : 'https://api.linkedin.com',
+  },
   openai: { key: env('OPENAI_API_KEY'), model: env('OPENAI_IMAGE_MODEL', 'gpt-image-2.5-flare') },
 };
 if (config.secret.length < 32) { console.error('APP_SECRET is missing from .env. Run "npm run setup" once, then start again.'); process.exit(1); }

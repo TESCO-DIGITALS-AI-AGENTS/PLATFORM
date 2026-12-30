@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { config } from './config';
 import { HttpError } from './lib/http';
 import { patient } from './lib/patient';
+import { linkedInFinish, linkedInLogin } from './linkedin/client';
 import { finishLogin, loginUrl } from './meta/oauth';
 import { api } from './routes/api';
 import { whoIs } from './services/auth';
@@ -23,7 +24,7 @@ app.use((req, _res, next) => {
   next();
 });
 // Which connections are filled in, for the dashboard. Never the keys themselves.
-app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), meta: Boolean(config.meta.appId && config.meta.appSecret), openai: Boolean(config.openai.key) } }); });
+app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), meta: Boolean(config.meta.appId && config.meta.appSecret), openai: Boolean(config.openai.key), linkedin: Boolean(config.linkedin.clientId && config.linkedin.clientSecret) } }); });
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-cache'); next(); }, patient);
 // Opened as its own tab from inside the platform. A framed page cannot steer a tab it opened, so the server sends it on.
 app.get('/api/meta/start', async (req, res) => {
@@ -36,6 +37,13 @@ app.get('/api/meta/callback', async (req, res) => {
   const u = await whoIs(req); if (!u) return back({ meta: 'error', message: 'Sign in to this app first, then connect Meta again.' });
   try { await finishLogin(u._id, { code: s('code'), state: s('state'), error: s('error') }); back({ meta: 'connected' }); }
   catch (e) { if (!(e instanceof HttpError)) console.error('[oauth]', e); back({ meta: 'error', message: e instanceof HttpError ? e.message : 'Connecting Meta failed. Try again.' }); }
+});
+const toLinkedIn = (q: Record<string, string>) => `${config.publicUrl}/linkedin/setup?${new URLSearchParams(q)}`, linkedInFailed = (e: unknown) => { if (!(e instanceof HttpError)) console.error('[linkedin]', e); return toLinkedIn({ linkedin: 'error', message: e instanceof HttpError ? e.message : 'Connecting LinkedIn failed. Try again.' }); };
+const signInFirst = toLinkedIn({ linkedin: 'error', message: 'Sign in to this app first, then connect LinkedIn again.' });
+app.get('/api/linkedin/start', async (req, res) => { const u = await whoIs(req); if (!u) return res.redirect(signInFirst); try { res.redirect(await linkedInLogin(u._id)); } catch (e) { res.redirect(linkedInFailed(e)); } });
+app.get('/api/linkedin/callback', async (req, res) => {
+  const s = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined), u = await whoIs(req); if (!u) return res.redirect(signInFirst);
+  try { await linkedInFinish(u._id, { code: s('code'), state: s('state'), error: s('error') }); res.redirect(toLinkedIn({ linkedin: 'connected' })); } catch (e) { res.redirect(linkedInFailed(e)); }
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/media' ? next() : express.json({ limit: '1mb' })(req, res, next)), api);
 app.use('/api', () => { throw new HttpError(404, 'That address does not exist.'); });

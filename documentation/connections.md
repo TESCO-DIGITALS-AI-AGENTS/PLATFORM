@@ -7,6 +7,18 @@
 
 The Meta app keys were copied from the original. No Facebook account was connected there, so there was no connection to copy.
 
+## LinkedIn (Meta Ads Manager)
+
+Only needed to publish approved posts with one click. Without it, copy the approved text and post it yourself.
+
+1. Create an app at https://www.linkedin.com/developers/apps. LinkedIn asks for a company page.
+2. Under Products add Share on LinkedIn, and Sign In with LinkedIn using OpenID Connect.
+3. Under Auth add this redirect address: `http://localhost:4502/api/linkedin/callback`
+4. Put `LINKEDIN_CLIENT_ID` and `LINKEDIN_CLIENT_SECRET` in `Backend/meta-ads-manager/.env` and restart the agent.
+5. In the agent open LinkedIn Setup and press Connect LinkedIn. LinkedIn asks for a new sign-in after 60 days.
+
+LinkedIn gives ordinary apps permission to post, not to read comments or results. So you paste comments, and enter results by hand.
+
 ## Google Search Console and Analytics 4 (SEO Manager)
 
 1. In Google Cloud, create an OAuth client ID of type Web application.

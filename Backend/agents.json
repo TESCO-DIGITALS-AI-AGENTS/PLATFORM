@@ -34,12 +34,12 @@
   {
     "id": "meta-ads-manager",
     "name": "Meta Ads Manager Agent",
-    "summary": "Plan, publish and improve Facebook and Instagram campaigns. You approve every change.",
+    "summary": "Plan, publish and improve Facebook and Instagram campaigns, and run your LinkedIn. You approve every change.",
     "features": [
       "Campaign builder",
       "Ad copy and creatives",
-      "Budget advice",
-      "Reports"
+      "Budget advice and reports",
+      "LinkedIn posts, comments and calendar"
     ],
     "dir": "Backend/meta-ads-manager",
     "keys": [
@@ -57,6 +57,15 @@
           "META_APP_ID",
           "META_APP_SECRET"
         ]
+      },
+      {
+        "name": "linkedin",
+        "label": "LinkedIn app",
+        "vars": [
+          "LINKEDIN_CLIENT_ID",
+          "LINKEDIN_CLIENT_SECRET"
+        ],
+        "optional": true
       },
       {
         "name": "openai",

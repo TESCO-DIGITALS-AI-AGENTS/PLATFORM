@@ -56,7 +56,16 @@ Publishing, resuming, audiences and whole campaigns always need your approval. E
 
 Automatic reports and checks run only while the app is running.
 
+## LinkedIn
+
+Eleven skills: post writer (21 hook formulas), comments, replies, profile, weekly plan, engagement, humanizer, quality check, five-model review, publishing preparation and growth review. Each has a prompt template you can change on its page. Fill in **LinkedIn Setup** first, because every skill uses it.
+
+A text goes from draft to **Needs approval** to **Approved**. Approval belongs to that exact text: changing it removes the approval. Posting starts only with your click, and no timer or AI can start it. Calendar dates are reminders. Comments and replies are copied and posted by you.
+
+One five-model review makes six Claude requests, so it costs more than the other skills.
+
 ## Known limits
+
 
 - **Competitor ads in India:** Meta's Ad Library API shares only political and issue ads there. The app opens the public Ad Library page for you, and you paste ad text or screenshots for analysis. For EU countries it can also search ads directly, if your Meta account has Ad Library API access.
 - **Video:** the app writes video concepts and scripts and publishes videos you upload. It does not generate video.
@@ -67,6 +76,7 @@ Automatic reports and checks run only while the app is running.
 
 - `backend/src/meta`: Meta sign-in and API client
 - `backend/src/ai`: Claude (assistant, campaign plans, copy, banners)
+- `backend/src/linkedin`: LinkedIn skills, text checks, approval and publishing
 - `backend/src/services`: campaigns, audiences, media, operations and approvals, optimizer, reports, scheduled work, accounts
 - `Frontend/meta-ads-manager/src/pages` in the main folder: one file for each section
 - `tests`: automated tests

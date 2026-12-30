@@ -66,6 +66,23 @@ export type ReportDoc = HydratedDocument<InferSchemaType<typeof reportSchema>>;
 
 export const Analysis = mongoose.model('Analysis', new Schema({ user: owner, accountId: String, result: Mixed }, opts));
 
+/** Who the LinkedIn skills write for, and the person's own versions of the prompt templates. */
+export const LinkedInProfile = mongoose.model('LinkedInProfile', new Schema({ user: { ...owner, unique: true }, name: String, background: String, company: String, industry: String, audience: String, expertise: String, style: String, sample: String, objective: String, language: String, templates: { type: Mixed, default: {} } }, opts));
+
+const linkedInConnectionSchema = new Schema({ user: { ...owner, unique: true }, sealedToken: { type: String, required: true }, status: { type: String, default: 'ok' }, memberId: { type: String, required: true }, name: String, scopes: [String], expiresAt: Date }, opts);
+export const LinkedInConnection = mongoose.model('LinkedInConnection', linkedInConnectionSchema);
+export type LinkedInConnectionDoc = HydratedDocument<InferSchemaType<typeof linkedInConnectionSchema>>;
+
+/** A post, comment or reply. approvedHash belongs to one exact text, so an edited text can never be published on an old approval. */
+const linkedInItemSchema = new Schema({
+  user: owner, kind: { type: String, enum: ['post', 'comment', 'reply'], required: true }, status: { type: String, enum: ['idea', 'draft', 'ready', 'approved', 'publishing', 'unsure', 'published'], default: 'draft', index: true },
+  text: { type: String, default: '' }, topic: String, type: String, plannedFor: String, time: String, plan: Mixed, context: String, checks: Mixed,
+  approvedHash: String, approvedAt: Date, publishedAt: Date, urn: String, url: String, via: String, error: String, metrics: Mixed,
+}, opts);
+linkedInItemSchema.index({ user: 1, plannedFor: 1 });
+export const LinkedInItem = mongoose.model('LinkedInItem', linkedInItemSchema);
+export type LinkedInItemDoc = HydratedDocument<InferSchemaType<typeof linkedInItemSchema>>;
+
 export async function log(user: Uid, actor: 'user' | 'ai' | 'automation' | 'system', type: string, summary: string, extra: { detail?: unknown; ok?: boolean; accountId?: string } = {}) {
   await Log.create({ user, actor, type, summary, ...extra });
 }
