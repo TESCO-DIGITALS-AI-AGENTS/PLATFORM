@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { Matrix } from '@ave/shared';
-import { FFMPEG } from './env';
+import { FFMPEG, THREADS, limitThreads } from './env';
 import { BT709 } from './ingest';
 import { type RunOptions, python } from './run';
 
@@ -33,7 +33,9 @@ const tidy = (m: Matrix) => m.map((v) => Math.round(v * 1e6) / 1e6);
 
 export async function compose(job: ComposeJob, file: string, o: RunOptions = {}): Promise<void> {
   const layers = job.layers.map((l) => ({ ...l, poses: l.poses.map((p) => ({ ...p, m: tidy(p.m), v: p.v ? tidy(p.v) : null })) }));
+  const held = (s: Source): Source => ({ ...s, cmd: limitThreads(s.cmd, THREADS, true) });
+  for (const l of layers) { l.cmd = limitThreads(l.cmd, THREADS, true); if (l.fill && 'cmd' in l.fill) l.fill = held(l.fill); }
   await fs.mkdir(path.dirname(file), { recursive: true });
-  await fs.writeFile(file, JSON.stringify({ ...job, layers, ffmpeg: FFMPEG }));
+  await fs.writeFile(file, JSON.stringify({ ...job, base: job.base && held(job.base), layers, out: limitThreads(job.out), ffmpeg: FFMPEG }));
   try { await python('compose.py', [file], o); } finally { await fs.rm(file, { force: true }); }
 }

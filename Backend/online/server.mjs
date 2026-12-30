@@ -31,10 +31,15 @@ const agents = [
   { id: 'seo-manager', port: 4503, db: 'tesco_seo', cookie: 'tesco_seo_session', open: ['api'] },
 ].map((a) => ({ ...a, port: a.port + (Number(process.env.AGENT_PORT_SHIFT) || 0), child: null, crashes: 0 }));
 
+/** What this service may use, as the system enforces it. A server program sees the whole machine it runs on, which is much larger. */
+const memoryMb = (() => { for (const f of ['/sys/fs/cgroup/memory.max', '/sys/fs/cgroup/memory/memory.limit_in_bytes']) { try { const n = Number(fs.readFileSync(f, 'utf8')); if (n > 0 && n < 2 ** 50) return Math.round(n / 2 ** 20); } catch { /* not this kind of system */ } } return null; })();
+/** Video tools start one thread for every processor of the whole machine unless told otherwise, and that alone can fill the memory. */
+const gentle = { FFMPEG_THREADS: '2', OMP_NUM_THREADS: '2', OPENBLAS_NUM_THREADS: '2', MALLOC_ARENA_MAX: '2' };
+
 let closing = false;
 function launch(a) {
   const storage = path.join(STORAGE, a.id), since = Date.now(); fs.mkdirSync(storage, { recursive: true });
-  const env = { ...process.env, NODE_ENV: 'production', HOSTED: 'true', HOST: '127.0.0.1', PORT: String(a.port), PUBLIC_URL: `${SITE}/${a.id}`, PLATFORM_URL: '', MONGODB_URI: database(process.env.DB_PREFIX ? `${process.env.DB_PREFIX}${a.db}` : a.db), STORAGE_DIR: storage, SESSION_COOKIE: a.cookie };
+  const env = { ...gentle, ...process.env, NODE_ENV: 'production', HOSTED: 'true', HOST: '127.0.0.1', PORT: String(a.port), PUBLIC_URL: `${SITE}/${a.id}`, PLATFORM_URL: '', MONGODB_URI: database(process.env.DB_PREFIX ? `${process.env.DB_PREFIX}${a.db}` : a.db), STORAGE_DIR: storage, SESSION_COOKIE: a.cookie };
   const child = (a.child = spawn(process.execPath, ['--import', 'tsx', 'backend/src/server.ts'], { cwd: path.join(ROOT, 'Backend', a.id), env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }));
   for (const [from, to] of [[child.stdout, console.log], [child.stderr, console.error]]) readline.createInterface({ input: from }).on('line', (l) => to(`[${a.id}] ${l}`));
   let ended = false;
@@ -58,7 +63,7 @@ const to = (t, req) => ({ host: '127.0.0.1', port: t.a.port, method: req.method,
 const server = http.createServer(async (req, res) => {
   if (req.url === '/api/health') {
     // One agent that is down must not make Render restart the other two, so the service counts as up while any of them answers.
-    const up = await Promise.all(agents.map(healthy)); return say(res, up.some(Boolean) ? 200 : 503, { ok: up.some(Boolean), agents: Object.fromEntries(agents.map((a, i) => [a.id, up[i]])) });
+    const up = await Promise.all(agents.map(healthy)); return say(res, up.some(Boolean) ? 200 : 503, { ok: up.some(Boolean), memoryMb, agents: Object.fromEntries(agents.map((a, i) => [a.id, up[i]])) });
   }
   const t = target(req.url); if (!t || t.path.startsWith('/ws')) return say(res, 404, { error: 'That address does not exist.' });
   const up = http.request({ ...to(t, req), agent: false }, (r) => {
@@ -85,7 +90,7 @@ server.on('upgrade', (req, socket, head) => {
 server.requestTimeout = 0; server.keepAliveTimeout = 75_000; // long uploads, and Render's own connections
 const port = Number(process.env.PORT) || 10000;
 server.on('error', (e) => fail(e.message));
-server.listen(port, '0.0.0.0', () => { console.log(`One server for three agents, on port ${port}, for ${SITE}`); agents.forEach(launch); });
+server.listen(port, '0.0.0.0', () => { console.log(`One server for three agents, on port ${port}, for ${SITE}`); if (memoryMb && memoryMb < 1900) console.warn(`This service has ${memoryMb} MB of memory. Video editing needs 2 GB, so larger videos and exports can fail.`); agents.forEach(launch); });
 
 function stop() {
   if (closing) return; closing = true; server.close(); const left = agents.filter((a) => a.child);

@@ -94,6 +94,7 @@ Then connect Facebook and Google again inside the online agents. This is needed 
 | `ALLOW_SIGNUP` | Set to true for a moment to let another person create an account, in all three agents |
 | `APP_SECRET` | Made by Render. Changing it disconnects Facebook and Google |
 | `MAX_UPLOAD_GB` | The largest video. 5 to start |
+| `FFMPEG_THREADS` | How many threads each video step uses. 2 unless you set it. More is faster on a larger plan and takes more memory |
 | `OPENAI_API_KEY`, `META_EXTRA_SCOPES`, `DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD` | The same as in the agents' `.env` files |
 
 ## Not proven yet

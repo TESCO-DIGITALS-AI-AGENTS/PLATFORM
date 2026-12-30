@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { AudioPrep, Matrix, VideoPrep } from '@ave/shared';
 import { mul } from '@ave/shared';
 import { MEZZ, TO_RGB, TO_VIDEO, compose } from './compose';
-import { FFMPEG, MATTE_MODEL, PYTHON, pyScript } from './env';
+import { FFMPEG, MATTE_MODEL, PYTHON, limitThreads, pyScript } from './env';
 import { TONEMAP } from './ingest';
 import { type Probe, probe } from './probe';
 import { CancelledError, MediaError, type RunOptions, ffmpeg, python } from './run';
@@ -20,9 +20,9 @@ export const toStandard = (i: Probe) => (i.hdr ? `${TONEMAP},` : i.kind === 'ima
 async function matte(cut: string, w: number, h: number, frames: number, rate: number, out: string, o: RunOptions) {
   const s = Math.min(1, 384 / Math.max(w, h)), mw = even(w * s), mh = even(h * s), { signal } = o;
   await new Promise<void>((resolve, reject) => {
-    const dec = spawn(FFMPEG, ['-v', 'error', '-i', cut, '-vf', `scale=${mw}:${mh}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+    const dec = spawn(FFMPEG, limitThreads(['-v', 'error', '-i', cut, '-vf', `scale=${mw}:${mh}`, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-']), { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
     const py = spawn(PYTHON, [pyScript('remove_background.py'), MATTE_MODEL, String(mw), String(mh), String(frames)], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
-    const enc = spawn(FFMPEG, ['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${mw}x${mh}`, '-r', n(rate), '-i', '-', '-c:v', 'libx264', '-crf', '8', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', out], { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
+    const enc = spawn(FFMPEG, limitThreads(['-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'gray', '-s', `${mw}x${mh}`, '-r', n(rate), '-i', '-', '-c:v', 'libx264', '-crf', '8', '-preset', 'veryfast', '-pix_fmt', 'yuv420p', out]), { windowsHide: true, stdio: ['pipe', 'ignore', 'pipe'] });
     let err = '';
     dec.stdout.pipe(py.stdin); py.stdout.pipe(enc.stdin);
     for (const x of [py.stdin, enc.stdin]) x.on('error', () => {});
@@ -82,7 +82,7 @@ export async function prepareVideo(p: VideoPrep, src: { file: string; proxy: str
 async function noiseFloor(file: string, signal?: AbortSignal): Promise<number> {
   const rate = 48000, size = rate / 20, bins = new Array<number>(121).fill(0); let sum = 0, count = 0, odd: Buffer | null = null;
   await new Promise<void>((ok, bad) => {
-    const p = spawn(FFMPEG, ['-v', 'error', '-i', file, '-map', '0:a:0', '-af', 'highpass=f=80', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-'], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }), stop = () => p.kill();
+    const p = spawn(FFMPEG, limitThreads(['-v', 'error', '-i', file, '-map', '0:a:0', '-af', 'highpass=f=80', '-ac', '1', '-ar', String(rate), '-f', 's16le', '-']), { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }), stop = () => p.kill();
     signal?.addEventListener('abort', stop, { once: true });
     p.stdout.on('data', (d: Buffer) => { const x: Buffer = odd ? Buffer.concat([odd, d]) : d; for (let i = 0; i + 1 < x.length; i += 2) { const v = x.readInt16LE(i) / 32768; sum += v * v; if (++count === size) { bins[Math.min(120, Math.max(0, Math.round(-10 * Math.log10(sum / size + 1e-12))))]++; sum = 0; count = 0; } } odd = x.length % 2 ? x.subarray(x.length - 1) : null; });
     p.on('error', bad); p.on('close', () => { signal?.removeEventListener('abort', stop); if (signal?.aborted) bad(new CancelledError()); else ok(); });

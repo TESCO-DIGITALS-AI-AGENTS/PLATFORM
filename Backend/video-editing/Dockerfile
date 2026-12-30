@@ -25,5 +25,5 @@ COPY backend backend
 COPY library library
 # Prepared now, so the first export does not have to wait for it.
 RUN node --import tsx -e "import('@remotion/renderer').then((r) => r.ensureBrowser()).then(() => import('/app/video-engine/src/graphics.ts')).then((g) => g.serveUrl()).then(() => process.exit(0), (e) => { console.error(e); process.exit(1); })"
-ENV NODE_ENV=production HOSTED=true HOST=0.0.0.0 STORAGE_DIR=/data
+ENV NODE_ENV=production HOSTED=true HOST=0.0.0.0 STORAGE_DIR=/data FFMPEG_THREADS=2 OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MALLOC_ARENA_MAX=2
 CMD ["node", "--import", "tsx", "backend/src/server.ts"]

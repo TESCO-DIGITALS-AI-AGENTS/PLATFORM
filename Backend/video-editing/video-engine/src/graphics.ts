@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { type Clip, type Timeline, effectOrder, layout, placeCues, subtitleY, textOrder } from '@ave/shared';
 import { bundle } from '@remotion/bundler';
-import { makeCancelSignal, openBrowser, renderFrames, renderMedia, selectComposition } from '@remotion/renderer';
-import { FFMPEG, ROOT } from './env';
+import { RenderInternals, makeCancelSignal, openBrowser, renderFrames, renderMedia, selectComposition } from '@remotion/renderer';
+import { FFMPEG, ROOT, THREADS, limitThreads } from './env';
 import { CancelledError, MediaError, ffmpeg } from './run';
 
 let bundled: Promise<string> | null = null;
@@ -32,7 +32,8 @@ export const getBrowser = () => (browser ??= openBrowser('chrome', { logLevel: '
 /** Free the browser's memory once a render has finished with it. */
 export async function closeGraphics() { const b = browser; browser = null; if (b) await (await b.catch(() => null))?.close({ silent: true }).catch(() => {}); }
 
-const CONCURRENCY = 3;
+/** Titles drawn at the same time. The renderer refuses more than the processors it may use, which on a small server is 1 or 2. */
+const CONCURRENCY = Math.max(1, Math.min(3, THREADS || 3, RenderInternals.resolveConcurrency('100%')));
 function cancel(signal?: AbortSignal) {
   const { cancelSignal, cancel: stop } = makeCancelSignal();
   signal?.addEventListener('abort', stop, { once: true });
@@ -51,7 +52,7 @@ async function media(id: string, props: Record<string, unknown>, out: string, al
 /** Images go to the renderer as data so that it never needs access to private files. */
 export async function imageData(file: string): Promise<string> {
   const { execFile } = await import('node:child_process');
-  const png = await new Promise<Buffer>((res, rej) => execFile(FFMPEG, ['-v', 'error', '-i', file, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { encoding: 'buffer', maxBuffer: 80e6, windowsHide: true }, (e, out) => (e ? rej(new MediaError('An image in this project could not be read.', String(e))) : res(out))));
+  const png = await new Promise<Buffer>((res, rej) => execFile(FFMPEG, limitThreads(['-v', 'error', '-i', file, '-vf', "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease", '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-']), { encoding: 'buffer', maxBuffer: 80e6, windowsHide: true }, (e, out) => (e ? rej(new MediaError('An image in this project could not be read.', String(e))) : res(out))));
   return `data:image/png;base64,${png.toString('base64')}`;
 }
 export const renderCard = async (clip: Clip, frames: number, t: Timeline, logo: string | undefined, out: string, signal?: AbortSignal, onProgress?: (p: number) => void) =>
