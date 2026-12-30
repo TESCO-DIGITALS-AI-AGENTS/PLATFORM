@@ -34,12 +34,12 @@
   {
     "id": "meta-ads-manager",
     "name": "Meta Ads Manager Agent",
-    "summary": "Plan, publish and improve Facebook and Instagram campaigns, and run your LinkedIn. You approve every change.",
+    "summary": "Plan, publish and improve Facebook and Instagram campaigns, and prepare your LinkedIn and Instagram content. You approve every change.",
     "features": [
       "Campaign builder",
       "Ad copy and creatives",
       "Budget advice and reports",
-      "LinkedIn posts, comments and calendar"
+      "LinkedIn and Instagram content"
     ],
     "dir": "Backend/meta-ads-manager",
     "keys": [

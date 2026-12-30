@@ -83,6 +83,18 @@ linkedInItemSchema.index({ user: 1, plannedFor: 1 });
 export const LinkedInItem = mongoose.model('LinkedInItem', linkedInItemSchema);
 export type LinkedInItemDoc = HydratedDocument<InferSchemaType<typeof linkedInItemSchema>>;
 
+/** How the person sounds on Instagram. Every Instagram skill reads it. */
+export const InstagramVoice = mongoose.model('InstagramVoice', new Schema({ user: { ...owner, unique: true }, name: String, handle: String, does: String, audience: String, sells: String, samples: String, sound: String, use: String, avoid: String, emoji: String, positions: String, offLimits: String, proof: String, keyword: String, keywordSends: String, link: String, language: String, pace: String }, opts));
+/** A draft for Instagram. The app cannot post it: "posted" is what the person says. approvedHash belongs to one exact text. */
+const instagramItemSchema = new Schema({
+  user: owner, kind: { type: String, enum: ['reel', 'caption', 'carousel', 'story', 'comment', 'reply', 'dm'], required: true }, status: { type: String, enum: ['idea', 'draft', 'ready', 'approved', 'posted'], default: 'draft', index: true },
+  text: { type: String, default: '' }, topic: String, hook: String, type: String, plannedFor: String, time: String, plan: Mixed, context: String, source: String,
+  approvedHash: String, approvedAt: Date, postedAt: Date, url: String, metrics: Mixed,
+}, opts);
+instagramItemSchema.index({ user: 1, plannedFor: 1 });
+export const InstagramItem = mongoose.model('InstagramItem', instagramItemSchema);
+export type InstagramItemDoc = HydratedDocument<InferSchemaType<typeof instagramItemSchema>>;
+
 export async function log(user: Uid, actor: 'user' | 'ai' | 'automation' | 'system', type: string, summary: string, extra: { detail?: unknown; ok?: boolean; accountId?: string } = {}) {
   await Log.create({ user, actor, type, summary, ...extra });
 }
