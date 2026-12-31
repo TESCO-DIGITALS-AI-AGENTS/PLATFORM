@@ -26,6 +26,7 @@ export const config = {
     token: fake('https://oauth2.googleapis.com', 'token'), search: fake('https://www.googleapis.com/webmasters/v3', 'search'), admin: fake('https://analyticsadmin.googleapis.com/v1beta', 'admin'), data: fake('https://analyticsdata.googleapis.com/v1beta', 'data'),
     speed: fake('https://pagespeedonline.googleapis.com/pagespeedonline/v5/runPagespeed', 'speed'), places: fake('https://places.googleapis.com/v1', 'places'),
   },
+  mail: { host: env('SMTP_HOST'), port: Number(env('SMTP_PORT', '587')), user: env('SMTP_USER'), pass: env('SMTP_PASS'), from: env('MAIL_FROM') || env('SMTP_USER') },
   dfs: { login: env('DATAFORSEO_LOGIN'), password: env('DATAFORSEO_PASSWORD'), base: fake('https://api.dataforseo.com/v3', 'dfs') },
 };
 if (config.secret.length < 32) { console.error('APP_SECRET is missing from .env. Run "npm run setup" once, then start again.'); process.exit(1); }

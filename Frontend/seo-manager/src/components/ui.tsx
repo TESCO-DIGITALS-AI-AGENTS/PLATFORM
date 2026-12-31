@@ -42,7 +42,7 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); return () => d.close(); }, []);
   return (
     <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { if (e.target !== ref.current) return; e.preventDefault(); onClose(); }} className={clsx('m-auto w-[calc(100vw-24px)] rounded-2xl bg-card text-fg border border-line p-0 backdrop:bg-black/50', wide ? 'max-w-4xl' : 'max-w-lg')}>
-      <div className="flex flex-col max-h-[calc(100dvh-32px)]">
+      <div className="flex flex-col max-h-[calc(100dvh-44px)]">
         <header className="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line"><h2 id={id} className="text-lg min-w-0 break-words">{title}</h2><Button kind="quiet" small aria-label="Close" onClick={onClose}><X size={18} /></Button></header>
         <div className="px-5 py-4 overflow-y-auto space-y-4">{children}</div>
         {footer && <footer className="flex flex-wrap justify-end gap-2 px-5 py-3.5 border-t border-line">{footer}</footer>}

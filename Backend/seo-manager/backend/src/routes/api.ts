@@ -5,21 +5,23 @@ import { z } from 'zod';
 import { aiReady } from '../ai/claude';
 import { keywordIdeas, writeArticle } from '../ai/generate';
 import { config } from '../config';
-import { Audit, Backlink, Keyword, log, Log, Rank, Report, Saved, Site, Speed, Task, type ReportDoc, type SiteDoc } from '../db';
+import { Audit, Backlink, Keyword, log, Log, Monitor, Rank, Report, Saved, Site, Speed, Task, type ReportDoc, type SiteDoc } from '../db';
 import { analytics, openings, properties, searchPerformance } from '../google/data';
 import { describe, disconnect, loginUrl } from '../google/oauth';
 import { bad, HttpError, missing } from '../lib/http';
+import { address, parse } from '../lib/input';
 import { startAudit } from '../services/audit';
 import { canSignUp, requireUser, signIn, signOut, signUp, whoIs } from '../services/auth';
-import { get, publicUrl, sameSite } from '../services/crawler';
+import { sameSite } from '../services/crawler';
 import { backlinkSummary, COUNTRIES, ideas, marketReady, overview, serp } from '../services/market';
 import { buildReport, excel, pdf } from '../services/reports';
+import { addSite, opened } from '../services/sites';
 import { runSpeed } from '../services/speed';
+import { monitoring } from './monitor';
 import { checkBacklinks, competitor, local, onPage, rankTable, readRanks, refreshTasks } from '../services/studies';
 
-const parse = <S extends z.ZodType>(s: S, v: unknown): z.infer<S> => { const r = s.safeParse(v); if (!r.success) throw bad(r.error.issues.map((i) => `${i.path.join('.') || 'Request'}: ${i.message}`).join('; ')); return r.data; };
 const T = (max: number) => z.string().trim().max(max), id = (v: unknown) => { if (typeof v !== 'string' || !isValidObjectId(v)) throw missing(); return v; };
-const address = (raw: string) => (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`), yes = z.boolean().default(false), days = (q: any) => z.coerce.number().int().min(7).max(180).catch(28).parse(q.days);
+const yes = z.boolean().default(false), days = (q: any) => z.coerce.number().int().min(7).max(180).catch(28).parse(q.days);
 export const api = Router();
 const guess = rateLimit({ windowMs: 10 * 60e3, limit: config.testing ? 1000 : 20, validate: { xForwardedForHeader: false },
   // On Render everyone arrives through the same proxies, so attempts are counted per email there.
@@ -36,11 +38,11 @@ api.get('/google/login', async (req, res) => { res.json({ url: await loginUrl(re
 api.get('/google/properties', async (req, res) => { res.json(await properties(req.user._id)); });
 api.post('/google/disconnect', async (req, res) => { await disconnect(req.user._id); res.json({ ok: true }); });
 api.post('/sites', heavy, async (req, res) => {
-  const b = parse(z.object({ url: T(300).min(4), name: T(80).default(''), country: z.enum(Object.keys(COUNTRIES) as [string, ...string[]]).default('IN') }), req.body), g = await get(await publicUrl(address(b.url)));
-  if (g.status >= 400) throw new HttpError(422, `The site answered with error ${g.status}.`); const url = `${new URL(g.finalUrl).origin}/`;
-  if (await Site.exists({ user: req.user._id, url })) throw new HttpError(409, 'That site is already here.');
-  const s = await Site.create({ user: req.user._id, url, name: b.name || new URL(url).hostname.replace(/^www\./, ''), country: b.country }); await log(req.user._id, 'user', 'site', `Added ${s.name}`, { site: s._id }); res.json(s);
+  const b = parse(z.object({ url: T(300).min(4), name: T(80).default(''), country: z.enum(Object.keys(COUNTRIES) as [string, ...string[]]).default('IN') }), req.body);
+  res.json(await addSite(req.user._id, { ...b, url: await opened(address(b.url)) }));
 });
+
+api.use(monitoring);
 
 // ---- Everything below belongs to one site
 const one = Router({ mergeParams: true });
@@ -53,8 +55,8 @@ one.put('/', async (req, res) => {
   for (const [k, v] of Object.entries(b)) s.set(k, v ?? undefined); await s.save(); await log(s.user, 'user', 'settings', `Changed the settings of ${s.name}`, { site: s._id }); res.json(s);
 });
 one.get('/overview', async (req, res) => {
-  const s = S(req), [audit, before, speed, tasks, saved, words, activity] = await Promise.all([Audit.findOne({ site: s._id, status: 'done' }).sort({ _id: -1 }).select('-pages -issues.pages'), Audit.find({ site: s._id, status: 'done' }).sort({ _id: -1 }).limit(12).select('score finishedAt'), Speed.findOne({ site: s._id, strategy: 'mobile' }).sort({ _id: -1 }), Task.countDocuments({ site: s._id, status: 'open' }), Saved.countDocuments({ site: s._id, kind: 'article' }), Keyword.countDocuments({ site: s._id }), Log.find({ site: s._id }).sort({ _id: -1 }).limit(8)]);
-  res.json({ audit, history: before.reverse(), speed, tasks, articles: saved, keywords: words, activity });
+  const s = S(req), [audit, before, speed, tasks, saved, words, activity, monitored] = await Promise.all([Audit.findOne({ site: s._id, status: 'done' }).sort({ _id: -1 }).select('-pages -issues.pages'), Audit.find({ site: s._id, status: 'done' }).sort({ _id: -1 }).limit(12).select('score finishedAt'), Speed.findOne({ site: s._id, strategy: 'mobile' }).sort({ _id: -1 }), Task.countDocuments({ site: s._id, status: 'open' }), Saved.countDocuments({ site: s._id, kind: 'article' }), Keyword.countDocuments({ site: s._id }), Log.find({ site: s._id }).sort({ _id: -1 }).limit(8), Monitor.exists({ site: s._id, kind: 'own', active: true })]);
+  res.json({ audit, history: before.reverse(), speed, tasks, articles: saved, keywords: words, activity, monitored: Boolean(monitored) });
 });
 one.post('/audits', heavy, async (req, res) => { const b = parse(z.object({ limit: z.number().int().min(5).max(300).default(50) }), req.body), { audit, done } = await startAudit(S(req), b.limit); done.then(() => refreshTasks(S(req), false)).catch((e) => console.error('[tasks]', e)); res.json({ _id: audit._id }); });
 one.get('/audits', async (req, res) => { res.json(await Audit.find({ site: S(req)._id }).sort({ _id: -1 }).limit(20).select('-pages -issues')); });

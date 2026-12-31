@@ -94,16 +94,20 @@ export async function crawl(start: string, limit: number, onProgress: (done: num
   const seen = new Set<string>(), from = new Map<string, string>(), queue: string[] = [], pages = new Map<string, PageData>(), failed: Crawl['failed'] = []; let skipped = 0;
   const add = (raw: string, by: string) => { let u: string; try { u = clean(raw); } catch { return; } if (seen.has(u) || !sameSite(u, origin) || /\.(jpe?g|png|gif|webp|avif|svg|pdf|zip|mp4|mp3|css|js|ico|docx?|xlsx?)$/i.test(new URL(u).pathname)) return; seen.add(u); from.set(u, by); if (!rules.allowed(new URL(u).pathname + new URL(u).search)) { skipped++; return; } queue.push(u); };
   const visit = async (u: string) => {
-    try { const g = u === clean(home.finalUrl) ? home : await get(u); if (g.status >= 400) failed.push({ url: u, status: g.status, reason: `Error ${g.status}`, from: from.get(u)! }); else if (/html/.test(g.type) && sameSite(g.finalUrl, origin)) { const p = read(g); if (!pages.has(p.url)) { pages.set(p.url, p); seen.add(p.url); for (const l of p.internal) add(l, p.url); } } }
+    // Links are added by the caller in a fixed order, so that two audits of an unchanged site read the same pages.
+    let links: [string, string][] = [];
+    try { const g = u === clean(home.finalUrl) ? home : await get(u); if (g.status >= 400) failed.push({ url: u, status: g.status, reason: `Error ${g.status}`, from: from.get(u)! }); else if (/html/.test(g.type) && sameSite(g.finalUrl, origin)) { const p = read(g); if (!pages.has(p.url)) { pages.set(p.url, p); seen.add(p.url); links = p.internal.map((l) => [l, p.url]); } } }
     catch (e) { failed.push({ url: u, status: 0, reason: (e as Error).message, from: from.get(u)! }); }
-    onProgress(pages.size + failed.length, queue.length);
+    onProgress(pages.size + failed.length, queue.length); return links;
   };
   // Follows links first. Pages that only the sitemap knows come after.
   add(home.finalUrl, 'home'); let mapped = false;
   while (pages.size + failed.length < limit) {
     if (!queue.length) { if (mapped) break; mapped = true; for (const u of map.urls) add(u, 'sitemap'); continue; }
-    await Promise.all(queue.splice(0, Math.min(4, limit - pages.size - failed.length)).map(visit));
+    for (const links of await Promise.all(queue.splice(0, Math.min(4, limit - pages.size - failed.length)).map(visit))) for (const [l, by] of links) add(l, by);
   }
+  // A page that timed out or had a server error gets a second chance, one at a time, before it is called broken.
+  const shaky = failed.filter((f) => !f.status || f.status === 429 || f.status >= 500).slice(0, 12); for (const f of shaky) { failed.splice(failed.indexOf(f), 1); await visit(f.url); }
   const linked = new Set([...pages.values()].flatMap((p) => p.internal));
   return { pages: [...pages.values()], failed, robots: { found: hasRobots, blocksAll: !rules.allowed('/', 'googlebot') }, sitemap: { found: map.found, count: map.urls.length, missing: map.found ? [...pages.keys()].filter((u) => !map.urls.includes(u) && linked.has(u)).length : 0 }, blocked: skipped, https: origin.startsWith('https:'), home };
 }

@@ -83,7 +83,7 @@
     "name": "SEO Manager Agent",
     "summary": "Audit your website, follow its Google results, research keywords and write articles.",
     "features": [
-      "Site audits",
+      "Site audits and daily monitoring",
       "Search Console and Analytics",
       "Keyword tracking",
       "AI blog writer"
@@ -118,6 +118,16 @@
         "vars": [
           "DATAFORSEO_LOGIN",
           "DATAFORSEO_PASSWORD"
+        ],
+        "optional": true
+      },
+      {
+        "name": "smtp",
+        "label": "Alert emails",
+        "vars": [
+          "SMTP_HOST",
+          "SMTP_USER",
+          "SMTP_PASS"
         ],
         "optional": true
       }

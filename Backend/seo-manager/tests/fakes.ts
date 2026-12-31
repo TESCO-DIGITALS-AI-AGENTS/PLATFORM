@@ -3,8 +3,12 @@ import type { AddressInfo } from 'node:net';
 export const calls: { path: string; body: string; auth: string }[] = [];
 const listen = async (h: http.RequestListener) => { const s = http.createServer(h); await new Promise<void>((r) => s.listen(0, '127.0.0.1', r)); return { url: `http://127.0.0.1:${(s.address() as AddressInfo).port}`, close: () => { s.closeAllConnections(); s.close(); } }; };
 const html = (head: string, body: string) => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width">${head}</head><body>${body}</body></html>`, words = (n: number) => 'steel buildings for every factory '.repeat(n / 5);
+/** What has changed on the site since it was first read. */
+export type Later = { down?: boolean; changed?: boolean; hiccup?: number };
 /** A small site with known faults. */
-export const startSite = (backTo = '') => listen((q, s) => {
+export const startSite = (backTo = '', later: Later = {}) => listen((q, s) => {
+  if (later.down || (later.hiccup && later.hiccup-- > 0)) return void s.writeHead(503, { 'content-type': 'text/html' }).end('busy');
+  if (later.changed && q.url === '/about') return void s.writeHead(200, { 'content-type': 'text/html' }).end(html('<title>About our company</title><meta name="description" content="Who we are, where we work and how our team builds steel structures.">', '<h1>Us</h1><p>Short.</p><a href="/gone-too">New</a><a href="/">Home</a>'));
   const p = new URL(q.url!, 'http://x').pathname, send = (c: number, b: string, t = 'text/html', h = {}) => s.writeHead(c, { 'content-type': t, ...h }).end(b), base = `http://${q.headers.host}`;
   if (p === '/robots.txt') return send(200, `User-agent: *\nDisallow: /private\nAllow: /private/open\nSitemap: ${base}/map.xml`, 'text/plain');
   if (p === '/map.xml') return send(200, `<urlset><url><loc>${base}/</loc></url><url><loc>${base}/orphan</loc></url></urlset>`, 'application/xml');

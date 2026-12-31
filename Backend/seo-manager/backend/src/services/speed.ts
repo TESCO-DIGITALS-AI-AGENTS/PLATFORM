@@ -3,8 +3,7 @@ import { log, Speed, type SiteDoc } from '../db';
 import { bad, HttpError } from '../lib/http';
 import { publicUrl, sameSite } from './crawler';
 
-export async function runSpeed(site: SiteDoc, raw: string, strategy: 'mobile' | 'desktop', actor: 'user' | 'automation' = 'user') {
-  const u = String(await publicUrl(raw)); if (!sameSite(u, site.url)) throw bad('Choose a page of the selected site.');
+export async function measure(u: string, strategy: 'mobile' | 'desktop') {
   // Works without a key too, but Google then shares a small quota between everyone.
   const p = new URLSearchParams({ url: u, strategy, ...(config.google.key ? { key: config.google.key } : {}) }); for (const c of ['performance', 'accessibility', 'best-practices', 'seo']) p.append('category', c);
   const r = await fetch(`${config.google.speed}?${p}`, { signal: AbortSignal.timeout(120_000) }).catch(() => { throw new HttpError(504, 'PageSpeed Insights took too long. Try again.'); }), j: any = await r.json().catch(() => ({}));
@@ -17,5 +16,9 @@ export async function runSpeed(site: SiteDoc, raw: string, strategy: 'mobile' | 
   const real = field ? Object.fromEntries(Object.entries(field.metrics as Record<string, any>).map(([k, v]) => [k, { p75: v.percentile, rating: v.category }])) : null;
   const result = { scores: { performance: score('performance'), accessibility: score('accessibility'), bestPractices: score('best-practices'), seo: score('seo') }, lab: { lcp: m('largest-contentful-paint'), cls: m('cumulative-layout-shift'), tbt: m('total-blocking-time'), fcp: m('first-contentful-paint'), si: m('speed-index') }, real, fixes, version: L.lighthouseVersion };
   if (result.scores.performance === null && L.runtimeError) throw new HttpError(422, `The page could not be tested: ${L.runtimeError.message}`);
+  return result;
+}
+export async function runSpeed(site: SiteDoc, raw: string, strategy: 'mobile' | 'desktop', actor: 'user' | 'automation' = 'user') {
+  const u = String(await publicUrl(raw)); if (!sameSite(u, site.url)) throw bad('Choose a page of the selected site.'); const result = await measure(u, strategy);
   await log(site.user, actor, 'speed', `Tested ${u} on ${strategy}`, { site: site._id }); return Speed.create({ user: site.user, site: site._id, url: u, strategy, result });
 }

@@ -9,6 +9,7 @@ import { patient } from './lib/patient';
 import { finishLogin, loginUrl } from './google/oauth';
 import { api } from './routes/api';
 import { whoIs } from './services/auth';
+import { mailReady } from './services/mail';
 
 export const app = express();
 app.disable('x-powered-by');
@@ -23,7 +24,7 @@ app.use((req, _res, next) => {
   next();
 });
 // Which connections are filled in, for the dashboard. Never the keys themselves.
-app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), google: Boolean(config.google.id && config.google.secret), 'google-key': Boolean(config.google.key), dfs: Boolean(config.dfs.login && config.dfs.password) } }); });
+app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), google: Boolean(config.google.id && config.google.secret), 'google-key': Boolean(config.google.key), dfs: Boolean(config.dfs.login && config.dfs.password), smtp: mailReady() } }); });
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-cache'); next(); }, patient);
 // Opened as its own tab from inside the platform. A framed page cannot steer a tab it opened, so the server sends it on.
 app.get('/api/google/start', async (req, res) => {

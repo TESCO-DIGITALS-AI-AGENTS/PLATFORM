@@ -32,6 +32,11 @@ LinkedIn gives ordinary apps permission to post, not to read comments or results
 Put `GOOGLE_API_KEY` in the same file. Switch on PageSpeed Insights API, and Places API (New) for Local SEO.
 Without it PageSpeed uses a quota Google shares between everyone, which is often used up. The agent then says so.
 
+## Alert emails (SEO Manager, optional)
+
+Monitoring shows its alerts in the app without any setup. To get them by email too, put `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` and `SMTP_PASS` in `Backend/seo-manager/.env`, restart the agent, and switch the emails on under Monitoring.
+For Gmail use `smtp.gmail.com`, port 587, your address, and an app password from https://myaccount.google.com/apppasswords. On Render add the same names under Environment. [Free Render services cannot send over ports 465 and 587](https://render.com/docs/outbound-connections), paid ones can.
+
 ## DataForSEO (SEO Manager, optional and paid)
 
 `DATAFORSEO_LOGIN` and `DATAFORSEO_PASSWORD` add search volumes, live rankings and backlinks. Every request is charged to that account. Without it the agent says these figures are not available. It never estimates them.

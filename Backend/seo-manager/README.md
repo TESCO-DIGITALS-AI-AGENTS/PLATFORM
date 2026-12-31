@@ -12,6 +12,7 @@ Part of TESCO DIGITALS AI AGENTS. It also runs alone: `npm install`, `npm run se
 | Competitors | Their public pages; ranking data needs DataForSEO |
 | Backlinks | DataForSEO |
 | Local SEO | Google Places (`GOOGLE_API_KEY`) |
+| Monitoring | Your live pages and those of competitors, on a daily or weekly schedule. Alerts by email need `SMTP_HOST` and an account. |
 | Automation | Off until you switch it on. Runs only while the platform is running. |
 | Reports | Everything above, as PDF and Excel. Missing parts are named as missing. |
 

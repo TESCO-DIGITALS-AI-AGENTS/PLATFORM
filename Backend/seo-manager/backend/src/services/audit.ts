@@ -48,19 +48,24 @@ async function deadLinks(pages: PageData[]) {
   await each([...from].slice(0, 80), 6, async ([url, by]) => { try { let r = await get(url, { method: 'HEAD', timeout: 8000 }); if (r.status >= 400) r = await get(url, { timeout: 8000 }); if (r.status === 404 || r.status === 410) dead.push({ url, status: r.status, from: by }); } catch (e) { if ((e as HttpError).code === 'DNS') dead.push({ url, status: 0, from: by }); } });
   return { dead, checked: Math.min(80, from.size), total: from.size };
 }
+type Step = { done: number; queued: number; stage?: string };
+/** Reads a site and judges it. Used for the person's own sites and for competitors alike. */
+export async function inspect(url: string, limit: number, step: (s: Step) => void = () => {}) {
+  const c = await crawl(url, limit, (done, queued) => step({ done, queued })); step({ done: c.pages.length, queued: 0, stage: 'links' }); const links = await deadLinks(c.pages);
+  return { ...judge(c, links.dead), pages: c.pages, summary: { pages: c.pages.length, broken: c.failed.length, indexable: c.pages.filter((p) => !p.noindex).length, blocked: c.blocked, sitemap: c.sitemap, robots: c.robots, https: c.https, externalChecked: links.checked, externalTotal: links.total, avgMs: Math.round(c.pages.reduce((s, p) => s + p.ms, 0) / Math.max(1, c.pages.length)), limited: c.pages.length + c.failed.length >= limit } };
+}
+export type Inspected = Awaited<ReturnType<typeof inspect>>;
 const running = new Set<string>();
 export async function startAudit(site: SiteDoc, limit: number, actor: 'user' | 'automation' = 'user') {
   const key = String(site._id); if (running.has(key)) throw new HttpError(409, 'An audit of this site is already running.'); running.add(key);
-  let a; try { a = await Audit.create({ user: site.user, site: site._id, limit, progress: { done: 0, queued: 1 } }); } catch (e) { running.delete(key); throw e; }
+  let a; try { a = await Audit.create({ user: site.user, site: site._id, limit, auto: actor === 'automation', progress: { done: 0, queued: 1 } }); } catch (e) { running.delete(key); throw e; }
   const id = a._id; let last = 0;
-  const done = (async () => {
+  const done = (async (): Promise<{ result?: Inspected; error?: unknown }> => {
     try {
-      const c = await crawl(site.url, limit, (n, q) => { if (Date.now() - last > 700) { last = Date.now(); Audit.updateOne({ _id: id }, { progress: { done: n, queued: q } }).catch(() => {}); } });
-      await Audit.updateOne({ _id: id }, { progress: { done: c.pages.length, queued: 0, stage: 'links' } });
-      const links = await deadLinks(c.pages), r = judge(c, links.dead);
-      await Audit.updateOne({ _id: id }, { status: 'done', finishedAt: new Date(), ...r, summary: { pages: c.pages.length, broken: c.failed.length, indexable: c.pages.filter((p) => !p.noindex).length, blocked: c.blocked, sitemap: c.sitemap, robots: c.robots, https: c.https, externalChecked: links.checked, externalTotal: links.total, avgMs: Math.round(c.pages.reduce((s, p) => s + p.ms, 0) / Math.max(1, c.pages.length)), limited: c.pages.length + c.failed.length >= limit }, pages: c.pages.map(({ text, internal, external, headings, ...p }) => ({ ...p, internal: internal.length, external: external.length })) });
-      await log(site.user, actor, 'audit', `Checked ${c.pages.length} pages of ${site.name}. Score ${r.score}`, { site: site._id });
-    } catch (e) { const known = e instanceof HttpError; if (!known) console.error('[audit]', e); await Audit.updateOne({ _id: id }, { status: 'failed', error: known ? (e as Error).message : 'The audit stopped because of a server error.', finishedAt: new Date() }); }
+      const r = await inspect(site.url, limit, (progress) => { if (progress.stage || Date.now() - last > 700) { last = Date.now(); Audit.updateOne({ _id: id, status: 'running' }, { progress }).catch(() => {}); } });
+      await Audit.updateOne({ _id: id }, { status: 'done', finishedAt: new Date(), score: r.score, issues: r.issues, summary: r.summary, pages: r.pages.map(({ text, internal, external, headings, ...p }) => ({ ...p, internal: internal.length, external: external.length })) });
+      await log(site.user, actor, 'audit', `Checked ${r.pages.length} pages of ${site.name}. Score ${r.score}`, { site: site._id }); return { result: r };
+    } catch (e) { const known = e instanceof HttpError; if (!known) console.error('[audit]', e); await Audit.updateOne({ _id: id }, { status: 'failed', error: known ? (e as Error).message : 'The audit stopped because of a server error.', finishedAt: new Date() }); return { error: e }; }
     finally { running.delete(key); }
   })();
   return { audit: a, done };
