@@ -1,5 +1,5 @@
 import clsx from 'clsx';
-import { Activity, BookOpenText, FileBarChart, FileSearch, Gauge, KeyRound, LayoutGrid, LineChart, Link2, ListChecks, LogOut, MapPin, Menu, Radar, Moon, PenLine, Settings2, Sun, Swords, Timer, TrendingUp, X } from 'lucide-react';
+import { Activity, BookOpenText, FileBarChart, FileSearch, Gauge, KeyRound, LayoutGrid, LineChart, Link2, ListChecks, Loader2, LogOut, MapPin, Menu, Radar, Moon, PenLine, Settings2, Sun, Swords, Timer, TrendingUp, X } from 'lucide-react';
 import { Component, lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { AddSite } from './components/AddSite';
@@ -47,10 +47,14 @@ function Shell({ name, onOut }: { name: string; onOut: () => void }) {
     {adding && <AddSite onClose={() => add(false)} />}
   </div>;
 }
+const WAKING = [0, 502, 503, 504];
 export default function App() {
-  const [me, set] = useState<{ user: { name: string } | null; canSignUp: boolean } | null>(null), [error, setError] = useState(''), load = () => { setError(''); api('/auth/me').then(set, (e) => setError(e.message)); };
+  const [me, set] = useState<{ user: { name: string } | null; canSignUp: boolean } | null>(null), [error, setError] = useState(''), [tries, setTries] = useState(0);
+  const load = () => { setError(''); api('/auth/me').then((m) => { setTries(0); set(m); }, (e) => (WAKING.includes(e.status) && tries < 40 ? setTries((n) => n + 1) : setError(e.message))); };
+  // The online server sleeps when nobody uses it and needs up to a minute or two to start, so this keeps asking instead of leaving that to the person.
+  useEffect(() => { if (!tries) return; const t = setTimeout(load, 4000); return () => clearTimeout(t); }, [tries]);
   useEffect(() => { load(); const out = () => set((m) => m && { ...m, user: null }); window.addEventListener('signed-out', out); return () => window.removeEventListener('signed-out', out); }, []);
-  if (error) return <Empty title="The app is not ready" action={<Button kind="primary" onClick={load}>Try again</Button>}>{error}</Empty>;
-  if (!me) return null; if (!me.user) return <SignIn canSignUp={me.canSignUp} onDone={load} />;
+  if (error) return <Empty title="The app is not ready" action={<Button kind="primary" onClick={() => { setTries(0); load(); }}>Try again</Button>}>{error}</Empty>;
+  if (!me) return tries ? <Empty title="The server is waking up" icon={<Loader2 className="animate-spin" />}>This page opens by itself as soon as it is ready. It can take a minute or two.</Empty> : null; if (!me.user) return <SignIn canSignUp={me.canSignUp} onDone={load} />;
   return <AppProvider>{(ready, sites) => (!ready ? <div className="p-6"><Loading /></div> : sites ? <Shell name={me.user!.name} onOut={load} /> : <main className="min-h-full grid place-items-center p-4"><AddSite first /></main>)}</AppProvider>;
 }
