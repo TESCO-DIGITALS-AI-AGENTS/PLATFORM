@@ -68,9 +68,11 @@ One five-model review makes six Claude requests, so it costs more than the other
 
 Thirteen skills: Reel scripts with scored hooks and a timed beat sheet, captions, carousels (with the slides as pictures), Stories, comments, replies, DMs, weekly plan, profile score, account audit, repurposing, trends and a humanizer. Fill in **Your Voice** first, because every skill reads it.
 
-Nothing is posted by the app. It has no connection to an Instagram account. You approve a text, copy it, and post it yourself. Changing an approved text removes the approval.
+Connect your account under **Instagram Setup** or **Settings & Integrations** to bring in your latest 50 posts with their results for the Account Auditor. It needs a business or creator account, and `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET` in `.env`. The connection only reads.
 
-The hook, caption and humanizer checks run without AI. The scores work for English only. The Trend Finder compares Reels that you noted, or searches the public web. It does not collect anything from Instagram. The formulas, word lists and scoring rules come from the MIT-licensed [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill).
+Nothing is posted by the app. You approve a text, copy it, and post it yourself. Changing an approved text removes the approval.
+
+The hook, caption and humanizer checks run without AI. The scores work for English only. The Trend Finder compares Reels that you noted, or searches the public web. It does not collect other people's posts from Instagram. The formulas, word lists and scoring rules come from the MIT-licensed [instagram-agent-skill](https://github.com/Jakeschincariol/instagram-agent-skill).
 
 A Reel takes two or three Claude requests, the humanizer one or two, the others usually one.
 
@@ -86,7 +88,7 @@ A Reel takes two or three Claude requests, the humanizer one or two, the others 
 
 - `backend/src/meta`: Meta sign-in and API client
 - `backend/src/ai`: Claude (assistant, campaign plans, copy, banners)
-- `backend/src/instagram`: Instagram skills, checks and approval
+- `backend/src/instagram`: Instagram sign-in and results, skills, checks and approval
 - `backend/src/linkedin`: LinkedIn skills, text checks, approval and publishing
 - `backend/src/services`: campaigns, audiences, media, operations and approvals, optimizer, reports, scheduled work, accounts
 - `Frontend/meta-ads-manager/src/pages` in the main folder: one file for each section

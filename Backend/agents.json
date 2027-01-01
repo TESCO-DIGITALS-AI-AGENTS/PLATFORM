@@ -68,6 +68,15 @@
         "optional": true
       },
       {
+        "name": "instagram",
+        "label": "Instagram app",
+        "vars": [
+          "INSTAGRAM_APP_ID",
+          "INSTAGRAM_APP_SECRET"
+        ],
+        "optional": true
+      },
+      {
         "name": "openai",
         "label": "AI photos (OpenAI)",
         "vars": [

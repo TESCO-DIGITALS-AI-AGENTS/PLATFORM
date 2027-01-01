@@ -6,6 +6,7 @@ import mongoose from 'mongoose';
 import { config } from './config';
 import { HttpError } from './lib/http';
 import { patient } from './lib/patient';
+import { instagramFinish, instagramLogin, instagramReady } from './instagram/client';
 import { linkedInFinish, linkedInLogin } from './linkedin/client';
 import { finishLogin, loginUrl } from './meta/oauth';
 import { api } from './routes/api';
@@ -24,7 +25,7 @@ app.use((req, _res, next) => {
   next();
 });
 // Which connections are filled in, for the dashboard. Never the keys themselves.
-app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), meta: Boolean(config.meta.appId && config.meta.appSecret), openai: Boolean(config.openai.key), linkedin: Boolean(config.linkedin.clientId && config.linkedin.clientSecret) } }); });
+app.get('/api/health', (_req, res) => { res.setHeader('Cache-Control', 'no-store'); res.json({ ok: mongoose.connection.readyState === 1, keys: { claude: Boolean(config.claude.key), meta: Boolean(config.meta.appId && config.meta.appSecret), openai: Boolean(config.openai.key), linkedin: Boolean(config.linkedin.clientId && config.linkedin.clientSecret), instagram: instagramReady() } }); });
 app.use('/api', (_req, res, next) => { res.setHeader('Cache-Control', 'private, no-cache'); next(); }, patient);
 // Opened as its own tab from inside the platform. A framed page cannot steer a tab it opened, so the server sends it on.
 app.get('/api/meta/start', async (req, res) => {
@@ -44,6 +45,13 @@ app.get('/api/linkedin/start', async (req, res) => { const u = await whoIs(req);
 app.get('/api/linkedin/callback', async (req, res) => {
   const s = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined), u = await whoIs(req); if (!u) return res.redirect(signInFirst);
   try { await linkedInFinish(u._id, { code: s('code'), state: s('state'), error: s('error') }); res.redirect(toLinkedIn({ linkedin: 'connected' })); } catch (e) { res.redirect(linkedInFailed(e)); }
+});
+const toInstagram = (q: Record<string, string>) => `${config.publicUrl}/instagram/setup?${new URLSearchParams(q)}`, instagramFailed = (e: unknown) => { if (!(e instanceof HttpError)) console.error('[instagram]', e); return toInstagram({ instagram: 'error', message: e instanceof HttpError ? e.message : 'Connecting Instagram failed. Try again.' }); };
+const signInForInstagram = toInstagram({ instagram: 'error', message: 'Sign in to this app first, then connect Instagram again.' });
+app.get('/api/instagram/start', async (req, res) => { const u = await whoIs(req); if (!u) return res.redirect(signInForInstagram); try { res.redirect(await instagramLogin(u._id)); } catch (e) { res.redirect(instagramFailed(e)); } });
+app.get('/api/instagram/callback', async (req, res) => {
+  const s = (k: string) => (typeof req.query[k] === 'string' ? (req.query[k] as string) : undefined), u = await whoIs(req); if (!u) return res.redirect(signInForInstagram);
+  try { await instagramFinish(u._id, { code: s('code'), state: s('state'), error: s('error') }); res.redirect(toInstagram({ instagram: 'connected' })); } catch (e) { res.redirect(instagramFailed(e)); }
 });
 app.use('/api', (req, res, next) => (req.method === 'POST' && req.path === '/media' ? next() : express.json({ limit: '1mb' })(req, res, next)), api);
 app.use('/api', () => { throw new HttpError(404, 'That address does not exist.'); });

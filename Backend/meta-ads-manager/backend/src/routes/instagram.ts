@@ -1,7 +1,8 @@
 import { Router, type Request, type RequestHandler } from 'express';
 import { isValidObjectId } from 'mongoose';
 import { z } from 'zod';
-import { InstagramItem, InstagramVoice, log, Saved, type Uid } from '../db';
+import { InstagramConnection, InstagramItem, InstagramVoice, log, Saved, type Uid } from '../db';
+import { describeInstagram, instagramDisconnect, instagramLogin, syncInstagram } from '../instagram/client';
 import { approveItem, edit, itemOf, markPosted, removeItem, returnItem, submitItem } from '../instagram/items';
 import { review, SKILLS, VOICE, voiceFrom, type Ctx, type Voice } from '../instagram/skills';
 import { blockers, checkCaption, HOOKS, humanScore, KINDS, LIMITS, prose, scoreHook, stock, type PostNumbers } from '../instagram/tools';
@@ -19,7 +20,9 @@ const FORMAT: Record<string, string> = { reel: 'Reel', carousel: 'Carousel', cap
 /** What the skills learn from each other: the last trend search, the last audit, recent topics and entered results. */
 async function contextOf(user: Uid): Promise<Ctx> {
   const last = (k: string) => Saved.findOne({ user, kind: `instagram_${k}` }).sort({ _id: -1 }).lean() as Promise<any>;
-  const [voice, viral, audit, recent, posted] = await Promise.all([voiceOf(user), last('viral'), last('audit'), InstagramItem.find({ user, topic: { $nin: [null, ''] }, updatedAt: { $gt: new Date(Date.now() - 14 * 864e5) } }).sort({ updatedAt: -1 }).limit(20).select('topic').lean(), InstagramItem.find({ user, status: 'posted', metrics: { $exists: true } }).sort({ postedAt: -1 }).limit(100).lean()]);
+  // Posts of an account that was connected earlier must not be mixed with this one's.
+  const mine = await InstagramConnection.findOne({ user }).select('accountId'), own = mine ? { account: { $in: [null, mine.accountId] } } : {};
+  const [voice, viral, audit, recent, posted] = await Promise.all([voiceOf(user), last('viral'), last('audit'), InstagramItem.find({ user, topic: { $nin: [null, ''] }, updatedAt: { $gt: new Date(Date.now() - 14 * 864e5) } }).sort({ updatedAt: -1 }).limit(20).select('topic').lean(), InstagramItem.find({ user, status: 'posted', metrics: { $exists: true }, ...own }).sort({ postedAt: -1 }).limit(100).lean()]);
   const evidence = [...(viral ? [`In the niche: ${viral.output.headline} ${viral.output.patterns.map((p: any) => p.pattern).join('; ')}`] : []), ...(audit ? [`On this account: ${audit.output.headline} Do more: ${audit.output.doMore.join('; ')}. Stop: ${audit.output.stop.join('; ')}`] : [])].join('\n').slice(0, 4000);
   const posts: PostNumbers[] = (posted as any[]).map((p) => ({ title: p.hook || p.topic || p.text.replace(/^SCRIPT\n/, '').split('\n')[0].slice(0, 160), format: FORMAT[p.kind] ?? 'Post', date: p.postedAt?.toISOString().slice(0, 10) ?? null, ...p.metrics }));
   return { voice, evidence, recent: recent.map((x) => x.topic!), posts };
@@ -28,9 +31,12 @@ async function contextOf(user: Uid): Promise<Ctx> {
 export function instagram(ai: RequestHandler) {
   const r = Router();
   r.get('/', async (req, res) => {
-    const user = req.user._id, [voice, counts] = await Promise.all([voiceOf(user), InstagramItem.aggregate([{ $match: { user } }, { $group: { _id: '$status', n: { $sum: 1 } } }])]);
-    res.json({ voice, counts: Object.fromEntries(counts.map((x) => [x._id, x.n])), hooks: HOOKS, limits: LIMITS, skills: SKILLS.map(({ key, name, summary }) => ({ key, name, summary })) });
+    const user = req.user._id, [voice, c, counts] = await Promise.all([voiceOf(user), InstagramConnection.findOne({ user }), InstagramItem.aggregate([{ $match: { user } }, { $group: { _id: '$status', n: { $sum: 1 } } }])]);
+    res.json({ voice, connection: describeInstagram(c), counts: Object.fromEntries(counts.map((x) => [x._id, x.n])), hooks: HOOKS, limits: LIMITS, skills: SKILLS.map(({ key, name, summary }) => ({ key, name, summary })) });
   });
+  r.get('/login', async (req, res) => { res.json({ url: await instagramLogin(req.user._id) }); });
+  r.post('/disconnect', async (req, res) => { await instagramDisconnect(req.user._id); res.json({ ok: true }); });
+  r.post('/sync', async (req, res) => { res.json(await syncInstagram(req.user._id)); });
   r.put('/voice', async (req, res) => {
     const big = new Set(['samples', 'proof', 'positions', 'offLimits', 'does', 'audience', 'sells', 'sound', 'use', 'avoid', 'keywordSends']), b = parse(z.object(Object.fromEntries(VOICE.map((k) => [k, k === 'pace' ? z.string().trim().regex(/^(|\d{2,3})$/, 'Use a number such as 165.') : text(k === 'samples' ? 12000 : big.has(k) ? 3000 : 300)]))), req.body);
     await InstagramVoice.updateOne({ user: req.user._id }, { $set: b }, { upsert: true }); await log(req.user._id, 'user', 'instagram', 'Saved the Instagram voice'); res.json(b);
@@ -76,7 +82,7 @@ export function instagram(ai: RequestHandler) {
   r.post('/items/:id/approve', async (req, res) => { res.json(await approveItem(await itemOf(req.user._id, idOf(req)), parse(z.object({ text: z.string().max(10000) }), req.body).text)); });
   r.post('/items/:id/return', async (req, res) => { res.json(await returnItem(await itemOf(req.user._id, idOf(req)))); });
   r.post('/items/:id/posted', async (req, res) => { const b = parse(z.object({ url: z.union([z.literal(''), InstagramUrl]).optional() }), req.body); res.json(await markPosted(await itemOf(req.user._id, idOf(req)), b.url)); });
-  // ---- Results, copied from Instagram Insights by the person
+  // ---- Results, for people who copy them from Instagram Insights themselves
   const n = z.number().int().min(0).max(1e10), Metrics = z.object({ views: n, reach: n.nullable(), likes: n.nullable(), comments: n.nullable(), saves: n.nullable(), shares: n.nullable(), follows: n.nullable() });
   r.put('/items/:id/metrics', async (req, res) => { const i = await itemOf(req.user._id, idOf(req)); if (i.status !== 'posted' || !(i.kind in FORMAT)) throw bad('Results belong to posts that are on Instagram.'); i.metrics = parse(Metrics, req.body); await i.save(); res.json(i); });
   return r;

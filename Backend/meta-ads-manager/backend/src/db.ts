@@ -85,10 +85,13 @@ export type LinkedInItemDoc = HydratedDocument<InferSchemaType<typeof linkedInIt
 
 /** How the person sounds on Instagram. Every Instagram skill reads it. */
 export const InstagramVoice = mongoose.model('InstagramVoice', new Schema({ user: { ...owner, unique: true }, name: String, handle: String, does: String, audience: String, sells: String, samples: String, sound: String, use: String, avoid: String, emoji: String, positions: String, offLimits: String, proof: String, keyword: String, keywordSends: String, link: String, language: String, pace: String }, opts));
-/** A draft for Instagram. The app cannot post it: "posted" is what the person says. approvedHash belongs to one exact text. */
+const instagramConnectionSchema = new Schema({ user: { ...owner, unique: true }, sealedToken: { type: String, required: true }, status: { type: String, default: 'ok' }, accountId: { type: String, required: true }, username: { type: String, required: true }, name: String, followers: Number, posts: Number, scopes: [String], tokenAt: Date, expiresAt: Date, syncedAt: Date }, opts);
+export const InstagramConnection = mongoose.model('InstagramConnection', instagramConnectionSchema);
+export type InstagramConnectionDoc = HydratedDocument<InferSchemaType<typeof instagramConnectionSchema>>;
+/** A draft for Instagram, or a post brought in from the connected account. The app cannot post: "posted" is what the person or Instagram says. approvedHash belongs to one exact text. */
 const instagramItemSchema = new Schema({
   user: owner, kind: { type: String, enum: ['reel', 'caption', 'carousel', 'story', 'comment', 'reply', 'dm'], required: true }, status: { type: String, enum: ['idea', 'draft', 'ready', 'approved', 'posted'], default: 'draft', index: true },
-  text: { type: String, default: '' }, topic: String, hook: String, type: String, plannedFor: String, time: String, plan: Mixed, context: String, source: String,
+  text: { type: String, default: '' }, topic: String, hook: String, type: String, plannedFor: String, time: String, plan: Mixed, context: String, source: String, account: String,
   approvedHash: String, approvedAt: Date, postedAt: Date, url: String, metrics: Mixed,
 }, opts);
 instagramItemSchema.index({ user: 1, plannedFor: 1 });

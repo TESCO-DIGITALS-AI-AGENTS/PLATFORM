@@ -19,6 +19,18 @@ Only needed to publish approved posts with one click. Without it, copy the appro
 
 LinkedIn gives ordinary apps permission to post, not to read comments or results. So you paste comments, and enter results by hand.
 
+## Your Instagram account (Meta Ads Manager)
+
+Only needed to read the results of your own posts. Writing, planning and approving work without it. The Instagram account has to be a business or creator account. It does not need a Facebook Page.
+
+1. Open your app at https://developers.facebook.com/apps and add the Instagram product.
+2. Open Instagram, then API setup with Instagram login. While the app is not reviewed by Meta, add your Instagram account there, and accept the invitation if Instagram shows one.
+3. Under Business login settings add the redirect address that Instagram Setup shows. Online it is `https://YOUR-SITE.vercel.app/meta-ads-manager/api/instagram/callback`
+4. Copy the Instagram app ID and the Instagram app secret from the same place. They differ from the Meta app's. Put them in as `INSTAGRAM_APP_ID` and `INSTAGRAM_APP_SECRET`: on Render under Environment, on your computer in `Backend/meta-ads-manager/.env`. Then restart.
+5. In the agent open Instagram Setup and press Connect Instagram, then Bring in my posts.
+
+The sign-in lasts 60 days and is renewed whenever you bring in posts.
+
 ## Google Search Console and Analytics 4 (SEO Manager)
 
 1. In Google Cloud, create an OAuth client ID of type Web application.

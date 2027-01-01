@@ -1,6 +1,7 @@
 import { Bot, Image, PlugZap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { InstagramAccount } from '../components/InstagramAccount';
 import { Badge, Button, Card, Check, CopyButton, Field, Input, Loading, Modal, Note, Page, Problem, Select } from '../components/ui';
 import { api, BASE, day, useApi } from '../lib/api';
 import { useApp, type Settings as S } from '../lib/app';
@@ -18,7 +19,7 @@ export default function Settings() {
     if (framed) { window.open(`${BASE}/api/meta/start`, '_blank', 'noopener'); say('Finish the Facebook sign-in in the new tab, then come back here.'); return; }
     setBusy('connect'); try { const { url } = await api('/meta/login'); location.href = url; } catch (e) { setBusy(''); fail(e); }
   };
-  return <Page title="Settings & Integrations" note={<>Three separate connections. Your keys stay on the server and are never sent to this page. LinkedIn is connected under <Link className="text-accent underline" to="/linkedin/setup">LinkedIn Setup</Link>.</>}>
+  return <Page title="Settings & Integrations" note={<>Four separate connections. Your keys stay on the server and are never sent to this page. LinkedIn is connected under <Link className="text-accent underline" to="/linkedin/setup">LinkedIn Setup</Link>.</>}>
     {notice && <Note tone={notice.ok ? 'good' : 'bad'}>{notice.text}</Note>}
     <Card title={<span className="flex items-center gap-2"><PlugZap size={18} />1. Meta account</span>} note="Lets this app read your results and manage your ads." actions={<Badge tone={m.connected ? (m.status === 'ok' ? 'good' : 'bad') : 'warn'}>{m.connected ? (m.status === 'ok' ? 'Connected' : 'Reconnect needed') : m.appReady ? 'Not connected' : 'Setup needed'}</Badge>}>
       {!m.appReady ? <div className="space-y-3"><p>Add your Meta app to the <code className="bg-sunk rounded px-1">.env</code> file, then restart the app:</p><pre className="bg-sunk rounded-lg p-3 overflow-x-auto text-[13px]">META_APP_ID=your app ID{'\n'}META_APP_SECRET=your app secret</pre><Redirect uri={m.redirectUri} /></div> : <div className="space-y-4">
@@ -26,6 +27,7 @@ export default function Settings() {
         <div className="flex flex-wrap gap-2"><Button kind={m.connected && m.status === 'ok' ? 'plain' : 'primary'} busy={busy === 'connect'} onClick={connect}>{m.connected ? 'Connect again' : 'Connect with Facebook'}</Button>{m.connected && <Button kind="danger" onClick={() => setOff(true)}>Disconnect</Button>}</div>{!m.connected && <Redirect uri={m.redirectUri} />}{m.connected && m.status === 'ok' && <Assets onSaved={refresh} />}</div>}</Card>
     <div className="grid lg:grid-cols-2 gap-5"><Card title={<span className="flex items-center gap-2"><Bot size={18} />2. Claude</span>} note="Plans campaigns, writes copy, designs banners and answers questions." actions={<Badge tone={s.claude.ready ? 'good' : 'warn'}>{s.claude.ready ? 'Key added' : 'Key missing'}</Badge>}>{s.claude.ready ? <p className="text-soft">Model: {s.claude.model}. This is billed to your Claude API account, separate from Meta.</p> : <p>Add <code className="bg-sunk rounded px-1">ANTHROPIC_API_KEY</code> to the .env file and restart the app.</p>}</Card>
       <Card title={<span className="flex items-center gap-2"><Image size={18} />3. AI photos (optional)</span>} note="Makes photos from a description. Banners work without it." actions={<Badge tone={s.images.ready ? 'good' : 'plain'}>{s.images.ready ? 'Key added' : 'Not used'}</Badge>}>{s.images.ready ? <p className="text-soft">Model: {s.images.model}, billed to your OpenAI account.</p> : <p>Add <code className="bg-sunk rounded px-1">OPENAI_API_KEY</code> to the .env file if you want this.</p>}</Card></div>
+    <InstagramAccount title="4. Instagram account (optional)" />
     <Prefs start={s.settings} cur={m.account?.currency ?? 'INR'} onSaved={() => { say('Settings saved.'); void refresh(); }} />
     {off && <Modal title="Disconnect Meta?" onClose={() => setOff(false)} footer={<><Button onClick={() => setOff(false)}>Cancel</Button><Button kind="danger" busy={busy === 'off'} onClick={async () => { setBusy('off'); try { await api('/meta/disconnect', { body: {} }); await refresh(); setOff(false); } catch (e) { fail(e); } finally { setBusy(''); } }}>Disconnect</Button></>}><p>Your campaigns keep running on Meta. This app can no longer read or change them, and automatic reports and checks stop. Your drafts and reports stay here.</p></Modal>}</Page>;
 }

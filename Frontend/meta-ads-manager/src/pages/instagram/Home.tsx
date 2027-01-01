@@ -14,8 +14,9 @@ export default function Home() {
   const missing = NEEDED.filter((k) => !d.voice[k]?.trim()).length, open = (due.data ?? []).filter((i) => i.status !== 'posted');
   return <Page title="Instagram Skills" note="Thirteen assistants for one Instagram account. They draft, you approve, and you post.">
     {due.error && <Problem error={due.error} retry={due.reload} />}
-    {(missing > 0 || !!d.counts.ready || !!d.counts.approved || open.length > 0) && <Card title="Next for you"><ul className="divide-y divide-line">
+    {(missing > 0 || !d.connection.live || !!d.counts.ready || !!d.counts.approved || open.length > 0) && <Card title="Next for you"><ul className="divide-y divide-line">
       {missing > 0 && <Row to="/instagram/voice" text="Teach the skills your voice" note={`${missing} of ${NEEDED.length} important details are empty. Paste a few of your captions to fill most of them.`} />}
+      {!d.connection.live && <Row to="/instagram/setup" text={d.connection.connected ? 'Connect Instagram again' : 'Connect your Instagram account'} note="Brings in your posts and their results. Writing works without it." />}
       {!!d.counts.ready && <Row to="/instagram/drafts" text={`${d.counts.ready} waiting for your approval`} />}
       {!!d.counts.approved && <Row to="/instagram/drafts?tab=approved" text={`${d.counts.approved} approved and ready to post`} />}
       {open.map((i) => <Row key={i._id} to="/instagram/calendar" text={`Planned for today: ${titleOf(i)}`} badge={<Badge tone={STATE[i.status][1]}>{STATE[i.status][0]}</Badge>} />)}

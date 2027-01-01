@@ -34,6 +34,11 @@ export const config = {
     reviewers: env('LINKEDIN_REVIEW_MODELS', 'claude-opus-5-6,claude-sonnet-5-6,claude-haiku-5-5,claude-opus-5-5,claude-sonnet-5-5').split(',').map((s) => s.trim()).filter(Boolean),
     login: testing ? env('LINKEDIN_TEST_BASE', 'https://www.linkedin.com') : 'https://www.linkedin.com', api: testing ? env('LINKEDIN_TEST_BASE', 'https://api.linkedin.com') : 'https://api.linkedin.com',
   },
+  // Instagram has an app ID and secret of its own, apart from the Meta app's.
+  instagram: {
+    appId: env('INSTAGRAM_APP_ID'), appSecret: env('INSTAGRAM_APP_SECRET'), version: env('META_API_VERSION', 'v27.0'),
+    login: 'https://www.instagram.com', token: testing ? env('INSTAGRAM_TEST_BASE', 'https://api.instagram.com') : 'https://api.instagram.com', graph: testing ? env('INSTAGRAM_TEST_BASE', 'https://graph.instagram.com') : 'https://graph.instagram.com',
+  },
   openai: { key: env('OPENAI_API_KEY'), model: env('OPENAI_IMAGE_MODEL', 'gpt-image-2.5-flare') },
 };
 if (config.secret.length < 32) { console.error('APP_SECRET is missing from .env. Run "npm run setup" once, then start again.'); process.exit(1); }

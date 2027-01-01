@@ -47,7 +47,7 @@ const ai = rateLimit({ windowMs: 60e3, limit: config.testing ? 1000 : 20, keyGen
 
 // ---- LinkedIn has its own sign-in and approval list. It works without Meta.
 api.use('/linkedin', linkedIn(ai));
-// ---- Instagram content. Nothing here can post: the person copies approved texts.
+// ---- Instagram content, and the person's own account to read results from. Nothing here can post: the person copies approved texts.
 api.use('/instagram', instagram(ai));
 
 // ---- Settings and connections
